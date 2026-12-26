@@ -1,0 +1,469 @@
+{
+  "version": "S4-R4-D-DEV4",
+  "files": [
+    {
+      "path": "CaptureR4E3Evidence.cmd",
+      "sha256": "efe8d15b7e2ed9f483232236a3d45d2e78dd4f5c8cbd532df14b533d0ecd7e60"
+    },
+    {
+      "path": "config/desktop-dependencies-win312.txt",
+      "sha256": "56a269b8759eba6837c30e081e77dac80cb9ab5afa22e3a552dacc6a04f27351"
+    },
+    {
+      "path": "config/online-install.json",
+      "sha256": "6d14beabd3aca23cbbc0769486080976039f02abb3e2ccc10242718a8965c083"
+    },
+    {
+      "path": "config/regression-e4a-tests.txt",
+      "sha256": "700f3916dcad26b5ac934cad55e976abe5e63c07baa13cd0fd696938dae49425"
+    },
+    {
+      "path": "config/schema.sql",
+      "sha256": "c4e41a02785613d6119ce78d500c1147c61ccbcfc4ea86646af97726a953c938"
+    },
+    {
+      "path": "config/upstream.lock.json",
+      "sha256": "03080259660df11efc780c101113665c786af758a9495ab24307dc3a61d72fb5"
+    },
+    {
+      "path": "DiagnoseR4DArchive.cmd",
+      "sha256": "86fdaf099523c4d9ff28df041b6aff7f6585605fe2313a8cc83464dbd5b2c2ab"
+    },
+    {
+      "path": "global.json",
+      "sha256": "20c93ca7812d0a9825eef71217156f95ab2f4fe5aadfeb22ebc1c24b630018d3"
+    },
+    {
+      "path": "README-E4D.md",
+      "sha256": "0deaa60f5dd3b81fa6e3f09d1351dd1c9702ff8cfa37722feb6ed1a2f02b7f56"
+    },
+    {
+      "path": "src/acceptance.py",
+      "sha256": "c23dd38edf44e718f584734a4eef11269086259fb7284b94c2fdb09aa6411f53"
+    },
+    {
+      "path": "src/adapter/__init__.py",
+      "sha256": "06e69200b2328617a6b85e929bbdb2391d9e41029bd77add01a342fce6cd2cb2"
+    },
+    {
+      "path": "src/adapter/core.py",
+      "sha256": "0e23576d2f10f1626208fa085d168c9ed4c24a07fd5c3c3709e589235079533a"
+    },
+    {
+      "path": "src/adapter/source_review.py",
+      "sha256": "2a1f983a7bdccdfaeb9b03972faca8c86cbc1d018d86b1e03dc7b18a9ae93b1c"
+    },
+    {
+      "path": "src/archive_inventory.py",
+      "sha256": "a3484d2f7bb3bec0acbb74bb4faa5fc849fbbe7da33de424f33e4ca9395da6a2"
+    },
+    {
+      "path": "src/batch_rename.py",
+      "sha256": "3df85422c0b8298bd84a6a9bf0cb77574aee02bafa5dc1431f2e007d87588256"
+    },
+    {
+      "path": "src/closure_cli.py",
+      "sha256": "6e88c95d87e576754aff1fa3f8f6ac19a4e6c7b9cda36ae682248533156e4638"
+    },
+    {
+      "path": "src/collection_core.py",
+      "sha256": "673743cbc0f8815987759550d668c5feaa8ff7f7771e53f4d8d3d493b7dbc1c2"
+    },
+    {
+      "path": "src/collection_pilot.py",
+      "sha256": "e1cf9072c005035f07884a44459fa2814372a4109d7a10caffee1d22f7b6cbef"
+    },
+    {
+      "path": "src/collection_plan.py",
+      "sha256": "e771244b4deebeaab9c3c83ab140463be1d2c8faae4a32f1185a08603cb6fc45"
+    },
+    {
+      "path": "src/collection_runner.py",
+      "sha256": "ca4b5648164b73ec03a7fa85c144b6378458ca69ed87e14d9032b496763e228e"
+    },
+    {
+      "path": "src/configured_cli.py",
+      "sha256": "b6026e7b6474117ea150adcc6a8958923671eed3bacc18bed40abe12382882b7"
+    },
+    {
+      "path": "src/configured_pilot.py",
+      "sha256": "eb68550c4dca878589e1b1adb638d2532bf048a6cd7fb81943cd008e6ce471bc"
+    },
+    {
+      "path": "src/destination_migration.py",
+      "sha256": "c01828fc7f67899f0750a349d56c1166e9fa80ffc2d15f2ccc69850ba11da599"
+    },
+    {
+      "path": "src/filesystem_probe.py",
+      "sha256": "f796c38c563a4a8265a7bdb3bb679e906d19b95938ebe96a92c8b5ae99a0ef89"
+    },
+    {
+      "path": "src/foundation.py",
+      "sha256": "c0efff7a171dfba626a4cd00a333a6ddcbd94f45f2d0e8441e0f7656cc76267d"
+    },
+    {
+      "path": "src/full_media.py",
+      "sha256": "53994f4886d7a4d2656d439ebd25cc9ec0ec4e317cf80f6ea8b0cd29372b3df5"
+    },
+    {
+      "path": "src/full_media_cli.py",
+      "sha256": "fcba1bd629cc6025b184ce32b6bf40e5dd3831221e04500187739db58b659445"
+    },
+    {
+      "path": "src/history_checkpoint.py",
+      "sha256": "846e11654fccefef26ed9a883c9a45b4f7af018eb5c0d2ca780efadc473194b1"
+    },
+    {
+      "path": "src/history_watermark.py",
+      "sha256": "1a84942f541205d6b74d054120d12c9007d45d3795e83c6eeda16652a705d117"
+    },
+    {
+      "path": "src/install_interactive.py",
+      "sha256": "61cb53d67d220723f00c448cac121241c4255dd1254b7b2627672ecc76eb838b"
+    },
+    {
+      "path": "src/Launcher/EnvironmentReceipt.cs",
+      "sha256": "c26a065e8fe5a3faa5f7b15360b740d53f1d597ffca825165ccb7153216988a6"
+    },
+    {
+      "path": "src/Launcher/Program.cs",
+      "sha256": "079adff1bdefd8936c80108fd7ddbc38fa7247352c970857a3d9072ab800e3cb"
+    },
+    {
+      "path": "src/Launcher/PythonRuntime.cs",
+      "sha256": "58a40bae7a25ce60fc4d828190b02998fd89044525b618c6990573e4baa8ace6"
+    },
+    {
+      "path": "src/Launcher/PythonSetup.cs",
+      "sha256": "c6f23dc260d502387ddefa3b524188d3a300ea87857bffac83c286de8c0f1be5"
+    },
+    {
+      "path": "src/Launcher/ReleaseBootstrap.cs",
+      "sha256": "2ad5e145c2a5b165527ca2f7956ecd029c8ca2f8cb2e99e4ecabfd140a7fc45d"
+    },
+    {
+      "path": "src/Launcher/ReleasePackage.cs",
+      "sha256": "177fc39db89653959b67555ffee9d9eb598836bf00640832cd09620355e1bc99"
+    },
+    {
+      "path": "src/Launcher/WindowsPublisherTrust.cs",
+      "sha256": "402d8885876d1443ffe9ccb6bd76dd1ba3f9b04f15288e2108aea8deb62417e8"
+    },
+    {
+      "path": "src/Launcher/WMF.Launcher.csproj",
+      "sha256": "f69ba78b3989bd58bba9ea2ca5511bc5f49ac508fe596f2f30e652a741f995f4"
+    },
+    {
+      "path": "src/live_validation.py",
+      "sha256": "0bfa057fbeb1d92ce7a742638ba151a906ac80185790e4d96516ac42359f46ab"
+    },
+    {
+      "path": "src/manual_intake.py",
+      "sha256": "32c8bcd1f7ee1c22fb721b480c45677083b7bd720a00d3844cd1d96b059ade3d"
+    },
+    {
+      "path": "src/media_equivalence.py",
+      "sha256": "433cf86aba22e4c8068edcfb894034400ab42fc2669538df92c99ce84fc4b59b"
+    },
+    {
+      "path": "src/migrate_target_cli.py",
+      "sha256": "cadf60b01def31e885bbab8fe6f815cd39965245e47d2f973801c50fa07f0bff"
+    },
+    {
+      "path": "src/offline_media_audit.py",
+      "sha256": "1969d77e625bb748708388910c2523833bdb7e2af292b0723d6e6d5657f1946f"
+    },
+    {
+      "path": "src/offline_v2_image.py",
+      "sha256": "0701825c44c7be51de5be87ac7d529739fd747a1deb9f5b9343639fba3ed37c3"
+    },
+    {
+      "path": "src/online_install.py",
+      "sha256": "95fc6f68b9be4777fa71610d9340a163f894fee6676105565c75494688daeb93"
+    },
+    {
+      "path": "src/pilot_cli.py",
+      "sha256": "602fc38d8a50e05f64e01de09b93b3be23a6d7805d9e6cd163242cfccff38098"
+    },
+    {
+      "path": "src/product_bridge.py",
+      "sha256": "36fd3274dbd3be62afbc901b5f89c6c1181a5f7240bd2087823169d16a1a5b09"
+    },
+    {
+      "path": "src/product_dependencies.py",
+      "sha256": "aa9324f336cc4e9d1838f05981c0639c08a910f7c4d955904cd4698077e70c39"
+    },
+    {
+      "path": "src/product_plan.py",
+      "sha256": "edfd7359c20945b9ddd06e274f007db2a692e3d31492dfdfa35be8b3cd282424"
+    },
+    {
+      "path": "src/product_service.py",
+      "sha256": "16620e9df21262b3d3afa69abc12ae715a02c576989b8859df4f8ef950ff6d78"
+    },
+    {
+      "path": "src/ProductUI/GroupWizard.cs",
+      "sha256": "70b043c00c5eebeabffd9beb41e8733262f13844a00d24e7a51a2957f2befa47"
+    },
+    {
+      "path": "src/ProductUI/InstanceRouter.cs",
+      "sha256": "d3fb4e1b70b1a89a663f366e1ad09871094209a5a6f01a45c752d5bdea45b0fc"
+    },
+    {
+      "path": "src/ProductUI/ProductStyle.cs",
+      "sha256": "1dbed228084645fda61b4f53f9d0dace3aabb99d5a5e57daacf085f0bff93443"
+    },
+    {
+      "path": "src/ProductUI/Program.cs",
+      "sha256": "a8210ab482dbddacae9eeac8fb3c3ea0054c938aa53139392ab7470283a21447"
+    },
+    {
+      "path": "src/ProductUI/RuleLayoutEditor.cs",
+      "sha256": "1fd7d600e6fe76a9ec7f93ed251214b6a9e131722a663a59290449b3bba589ad"
+    },
+    {
+      "path": "src/ProductUI/WMF.ico",
+      "sha256": "02417809090e8bdd0715e0a474724fbc891e3d098c10425e0fa5ece83beb72cc"
+    },
+    {
+      "path": "src/ProductUI/WMF.Product.csproj",
+      "sha256": "3b4f2578f7a0a5f61b85a9c1affa3d95a486d0ec60561235f2ff71e7a5cba76c"
+    },
+    {
+      "path": "src/ProductUI/WMF.svg",
+      "sha256": "d806d730946ef7f882ba042d027999441b89799f4cae6b9fef3950101b252c93"
+    },
+    {
+      "path": "src/publish_cli.py",
+      "sha256": "004de93f7f026b067cb690f15ba059def4209f73bd25471c8480d48e8d0dd05f"
+    },
+    {
+      "path": "src/r4d_archive.py",
+      "sha256": "67b5b2b91ab572141704cefe084b7ec7ca286722c5ad9234254c8498cca6ed43"
+    },
+    {
+      "path": "src/r4d_cleanup.py",
+      "sha256": "e3f74a26dde01891745a62140401831cd92a477a69371103cc6c4c76d106f802"
+    },
+    {
+      "path": "src/r4d_jobs.py",
+      "sha256": "3d096e076aa8c1f166be5457fe00377159909628aa46e6667bb075872e743875"
+    },
+    {
+      "path": "src/r4d_maintenance.py",
+      "sha256": "28a4903e3afe3c9b1b15e075806daf819b475b3ebc93c4eb8042c6f7cb1076fc"
+    },
+    {
+      "path": "src/r4d_rule_edit.py",
+      "sha256": "0482acda219b9793dbedbc06a05ada5ae3e427ed5feedfd2fbdc27bd1fbfa8e7"
+    },
+    {
+      "path": "src/r4e3_evidence.py",
+      "sha256": "7ef755e4e00fbc8b677424b9ee536280a49418cb4e23c229198ca5ed7106549c"
+    },
+    {
+      "path": "src/r4e4_events.py",
+      "sha256": "0010710ba67aa7d77de46641c273317ec0deed68db6ac2ce684b473fdfc59b1e"
+    },
+    {
+      "path": "src/r4e4_history_evidence.py",
+      "sha256": "6d5a073a16f92eaf100d8a1465371e36be84a63711aa63e685e03157d340f2c9"
+    },
+    {
+      "path": "src/r4e_legacy.py",
+      "sha256": "f3e5e4d8b8481af2856be4a6bf4949ee3f031f4ef1cca535c7c1b8949d55c289"
+    },
+    {
+      "path": "src/readiness.py",
+      "sha256": "d28a306046990c3f0c2a268df206e9aae1160d3bed96a4300f6275ddd1147dc9"
+    },
+    {
+      "path": "src/resolve_product_python.ps1",
+      "sha256": "d312851ff93004257ca29fe30fc1623d155ecd818a1b4936c3c2221d9cf00a94"
+    },
+    {
+      "path": "src/retry_schedule.py",
+      "sha256": "a764fec6fbed6190d61a5a83bd3075cd1b9ee9c39d219fb0d4d5b716bd85ec39"
+    },
+    {
+      "path": "src/rule_store.py",
+      "sha256": "641c5a2f5b68dd68a39483eacad0ece4730c53f6dc1829dd75906037f47d1530"
+    },
+    {
+      "path": "src/rules_cli.py",
+      "sha256": "7a4eda888ae58b3879519fdfe19526649e9d1265ac1b6ac0f358efae39412d03"
+    },
+    {
+      "path": "src/runtime_manager.py",
+      "sha256": "a9462a840626eccc7bff137b2d9300ce40479e0f3530f0b0bac9ad31fb5af071"
+    },
+    {
+      "path": "src/scan_cli.py",
+      "sha256": "4d3f5f28ca385b550f25702b07dee81f29f979f0a7f8d06851351529eb755be8"
+    },
+    {
+      "path": "src/scan_recovery.py",
+      "sha256": "c24f20324eac4f9154ad1b53f6badaaf7e9a3ec5dbc1be6a2058b216ea7ff678"
+    },
+    {
+      "path": "src/target_publish.py",
+      "sha256": "baf60a59893c8d87cc33df78ca9ace8cddb117e4545a85710c8ad6b1e6a41812"
+    },
+    {
+      "path": "src/verify_r4e4.py",
+      "sha256": "cb5368856f605a78224e83a904e4806b6d1ab463f3b831ec0caee0ee68616c5b"
+    },
+    {
+      "path": "src/video_candidates.py",
+      "sha256": "8f6a5b25943a99b0bccefa108d41ecc511e388303a9adaece969adda699c8b68"
+    },
+    {
+      "path": "tests/test_a7.py",
+      "sha256": "6764179d78386ea26cc998da63c31ce52aca49c66c03390fa98a0c7a4848107e"
+    },
+    {
+      "path": "tests/test_acceptance_a1.py",
+      "sha256": "28946a7f97ac47cbdc4d0a7ab6c68223064b6cd63e416254fe9bfff0ddc276e0"
+    },
+    {
+      "path": "tests/test_acceptance_a2.py",
+      "sha256": "72a7a19a71bb6b0987b3e10d282d6cc062b26ba8dc853c6f0e01c329e81d43c3"
+    },
+    {
+      "path": "tests/test_adapter.py",
+      "sha256": "3905417ef2c8713f4b0495e81818b630bb96000eccc97faf4034ec336cfe9d17"
+    },
+    {
+      "path": "tests/test_adapter_r02.py",
+      "sha256": "dfc040e4592da6b0d4ed9e49b7b80b799b125149c8644b349b30fd521ca6688b"
+    },
+    {
+      "path": "tests/test_closure_c2.py",
+      "sha256": "c0aefa4e9d8477e0ab89279a10b7101f6e0d7fb52b0981b4bf42ea46c3e71115"
+    },
+    {
+      "path": "tests/test_collection_core.py",
+      "sha256": "1068cf97a3a9884f4812e8db7ad09af85c75267c608d25a6cf5710eb37640ed5"
+    },
+    {
+      "path": "tests/test_collection_modes.py",
+      "sha256": "96c450b8c7bd32018aaec075225cab074db20ae13cac0fee7a5188d06cca7ff7"
+    },
+    {
+      "path": "tests/test_collection_pilot.py",
+      "sha256": "ebf59ec134a635be6283f1e18c0d61dac8e013aeecc3621ee1c16a76c6d979ea"
+    },
+    {
+      "path": "tests/test_configured_pilot.py",
+      "sha256": "6f9fc470c2544542f5269a6cf45ea3a09099f58f63fecf24efb289718221be95"
+    },
+    {
+      "path": "tests/test_foundation.py",
+      "sha256": "fb003cbe46c8d626804bc579cef5d409b45c9f2c76aeb5f5593d1045adfd9aee"
+    },
+    {
+      "path": "tests/test_full_media_p3.py",
+      "sha256": "2767421a6ab6295cf2a8809acdd087482fb775244af82ba14c88eb08e4e24d9b"
+    },
+    {
+      "path": "tests/test_history_watermark.py",
+      "sha256": "622d09a53df6f6995e7defbe44c704d63de1a629323233b423e8b0dc5b86c29c"
+    },
+    {
+      "path": "tests/test_media_a3.py",
+      "sha256": "21d71aefb2b515ce496af741b40c1062e70df7e6ee9e6642c7c66187a8e6a43a"
+    },
+    {
+      "path": "tests/test_media_a4.py",
+      "sha256": "3c7b0a5d69ad16c34e819743d48575b705cb037e79b2f797ac55fb9ed6f12e54"
+    },
+    {
+      "path": "tests/test_media_a5.py",
+      "sha256": "64f010d2b2dad3fba5e4d8d708fc3ee427e2909e7b83a40d3234e0b6e16dd7b5"
+    },
+    {
+      "path": "tests/test_media_a6.py",
+      "sha256": "c1a769ed1ae312d2627545cfa8cfc974f67aa28c86e167992abd09e465cf911e"
+    },
+    {
+      "path": "tests/test_offline_v2_image.py",
+      "sha256": "c0519f3620323494c5e872c9d7669eab27b083e4cfa49e926b2f01e9da25ee90"
+    },
+    {
+      "path": "tests/test_product_r4c.py",
+      "sha256": "b6a096f22c41f4ad9c82eb6e85b0c6e3a9c9dad9f1501f77a6bd01cae325ed60"
+    },
+    {
+      "path": "tests/test_product_s4.py",
+      "sha256": "ccdbff7188ef84ad81e87d0f9585d555311329335837ea1d56e5267b377ac6a6"
+    },
+    {
+      "path": "tests/test_r4d_archive.py",
+      "sha256": "4d138dd646d6ddff3077ae294d7a3b27a067f2cf599aa2778b7c9a90287736be"
+    },
+    {
+      "path": "tests/test_r4d_dev2.py",
+      "sha256": "635ef555bd369d5f0d8d7de0d62c91aab48143c38bf488bbe1217955a7ae5227"
+    },
+    {
+      "path": "tests/test_r4d_dev3.py",
+      "sha256": "3d69ac83e296d78811de0dbc98e636b14f871b55c95020934dc57fe888f23758"
+    },
+    {
+      "path": "tests/test_r4d_dev4.py",
+      "sha256": "92eacb2b4bdae47a1f674096317bba70b7e0337b0df3eb4e1d085f2af461dd7f"
+    },
+    {
+      "path": "tests/test_r4e2_ui.py",
+      "sha256": "f6539f28d5320a212b3b51d327bd16d77c82608bd3415953f6a9c0296ee5a659"
+    },
+    {
+      "path": "tests/test_r4e3.py",
+      "sha256": "45e5c78452bb58b24bfd34880b17c1646380954ed04f484c925472a654aa5e1d"
+    },
+    {
+      "path": "tests/test_r4e4_a.py",
+      "sha256": "fc02182631f4e082f7f9e55a974c47b76d18d9a1db8e2c6b97cc591501abff22"
+    },
+    {
+      "path": "tests/test_r4e4_history_evidence.py",
+      "sha256": "f9c9fd36ff980f4c4cab6e5b5074a9a9530e83c7db300a5274d96b6a6ee03368"
+    },
+    {
+      "path": "tests/test_r4e_legacy.py",
+      "sha256": "27f77b95defb4b51755533871793836357a512258c0d88358ac7171c351603c8"
+    },
+    {
+      "path": "tests/test_rule_removal.py",
+      "sha256": "b99cc598bdf91e15aa7aa6bffa1b4a84abcf879ab6f01b78ebe990e0abfec8b6"
+    },
+    {
+      "path": "tests/test_runtime_manager.py",
+      "sha256": "7116ebdba08632881254c785c05c172a256d2119c0f75b0a410e05a482ed8264"
+    },
+    {
+      "path": "tests/test_s3_r02.py",
+      "sha256": "5d22b0d0d4d806c32e018ba62bef7c39cf6a8a1170fb26815869d42743853c87"
+    },
+    {
+      "path": "tests/test_scan_recovery_p4.py",
+      "sha256": "12bc55a0cc8f7d8887c4bfd22a9722fab885c37561ff8828f859b9e7673b43da"
+    },
+    {
+      "path": "tests/test_source_review.py",
+      "sha256": "f5ed34fad3158eb6baaacd958d348b0d4cdcefd0dc0f3684bbdb124978895aa7"
+    },
+    {
+      "path": "tests/test_target_publish_c1.py",
+      "sha256": "a7b365e0e3b04072b29df46aab5016e8b5aac21617d8043b18bc718c67817e83"
+    },
+    {
+      "path": "tests/test_verify_r4e4.py",
+      "sha256": "7a71f8c8610d3ed8d95c7f8efea0412755986f47445a5d1e1de547ccf63e0458"
+    },
+    {
+      "path": "VerifyR4D.cmd",
+      "sha256": "02a2047ffeca3f47e788fa3d6a3df7ae929362cb039d2b35efed87cb1bfd4e24"
+    }
+  ]
+}

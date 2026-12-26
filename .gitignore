@@ -1,0 +1,26 @@
+# Local data / private archives / build output
+handoff/private_archive/
+.r4-product/
+/安装包/
+**/bin/
+**/obj/
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.env
+.env.*
+*.db
+*.db-*
+*.sqlite
+*.sqlite-*
+*.sqlite3
+*.sqlite3-*
+*.pfx
+*.pem
+*.key
+/logs/
+/runtime/
+/data/
+*.log
+!handoff/e4a/*.log

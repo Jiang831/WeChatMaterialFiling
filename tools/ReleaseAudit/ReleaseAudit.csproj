@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <UseAppHost>false</UseAppHost>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../src/Launcher/ReleasePackage.cs;../../src/Launcher/ReleaseBootstrap.cs;../../src/Launcher/WindowsPublisherTrust.cs;../../src/Launcher/PythonRuntime.cs;../../src/Launcher/EnvironmentReceipt.cs;../../src/ProductUI/InstanceRouter.cs" />
+  </ItemGroup>
+</Project>

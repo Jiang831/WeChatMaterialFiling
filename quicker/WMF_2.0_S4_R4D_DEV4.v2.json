@@ -1,0 +1,355 @@
+{
+  "Id": "a5cde030-ad78-41e0-8ca8-78a2cbc2a04f",
+  "Presentation": {
+    "Title": "微信素材整理 2.0（S4-R4-D-DEV4 R4-E4-D 验收候选）",
+    "Description": "左键按已授权规则收集素材。右键维护环境、检查上游、打开已收集素材或管理群聊。当前收集处于试运行。",
+    "Icon": "https://files.getquicker.net/_icons/967CE5D02B22C3768043472A2CE079242A920C86.svg"
+  },
+  "OperationType": "xAction",
+  "OperationPayload": {
+    "PayloadType": "xAction",
+    "LimitSingleInstance": false,
+    "SummaryExpression": "",
+    "SubPrograms": [],
+    "Variables": [
+      {
+        "Key": "wm_launcher_step_success",
+        "IsLocked": false,
+        "Desc": "Quicker C# 启动宿主步骤是否成功",
+        "SaveState": false,
+        "IsInput": false,
+        "IsOutput": false,
+        "Type": 2,
+        "DefaultValue": "false"
+      },
+      {
+        "Key": "wm_launcher_step_error",
+        "IsLocked": false,
+        "Desc": "Quicker C# 启动宿主步骤错误",
+        "SaveState": false,
+        "IsInput": false,
+        "IsOutput": false,
+        "Type": 0,
+        "DefaultValue": ""
+      },
+      {
+        "Key": "wm_launcher_ok",
+        "IsLocked": false,
+        "Desc": "产品窗口实际显示或已有实例确认接管",
+        "SaveState": false,
+        "IsInput": false,
+        "IsOutput": false,
+        "Type": 2,
+        "DefaultValue": "false"
+      },
+      {
+        "Key": "wm_launcher_error",
+        "IsLocked": false,
+        "Desc": "启动失败的精简原因",
+        "SaveState": false,
+        "IsInput": false,
+        "IsOutput": false,
+        "Type": 0,
+        "DefaultValue": ""
+      },
+      {
+        "Key": "wm_entry",
+        "IsLocked": false,
+        "Desc": "Quicker 原生入口路由参数",
+        "SaveState": false,
+        "IsInput": false,
+        "IsOutput": false,
+        "Type": 0,
+        "DefaultValue": ""
+      },
+      {
+        "Key": "wm_launcher_cancelled",
+        "IsLocked": false,
+        "Desc": "用户明确取消首次构建",
+        "SaveState": false,
+        "IsInput": false,
+        "IsOutput": false,
+        "Type": 2,
+        "DefaultValue": "false"
+      },
+      {
+        "Key": "wm_ui_visible",
+        "IsLocked": false,
+        "Desc": "已发现当前工程的可见产品窗口",
+        "SaveState": false,
+        "IsInput": false,
+        "IsOutput": false,
+        "Type": 2,
+        "DefaultValue": "false"
+      }
+    ],
+    "Steps": [
+      {
+        "StepRunnerKey": "sys:csscript",
+        "InputParams": {
+          "mode": {
+            "Value": "normal_roslyn"
+          },
+          "script": {
+            "Value": "//.cs\nusing System;\nusing System.IO;\nusing System.Diagnostics;\npublic static class Wmf20Preflight\n{\n public static void Exec(Quicker.Public.IStepContext c)\n {\n  c.SetVarValue(\"wm_ui_visible\",false);\n  foreach(var p in Process.GetProcessesByName(\"WMF.Product\")) using(p) {\n   try {\n    if(p.MainWindowHandle!=IntPtr.Zero && p.MainModule.FileName.StartsWith(@\"C:\\Jzh.software\\WMF-2.0-E4D-Candidate\\\",StringComparison.OrdinalIgnoreCase)) {c.SetVarValue(\"wm_ui_visible\",true);return;}\n   } catch { }\n  }\n }\n}"
+          },
+          "reference": {
+            "Value": ""
+          },
+          "runOnUiThread": {
+            "Value": "staLongRun"
+          },
+          "stopIfFail": {
+            "Value": "0"
+          }
+        },
+        "OutputParams": {
+          "isSuccess": null,
+          "rtn": null,
+          "errMessage": null
+        },
+        "Note": "轻量判断是否已有可见产品 UI；失败按无 UI 处理。",
+        "Disabled": false,
+        "Collapsed": true,
+        "DelayMs": 0
+      },
+      {
+        "StepRunnerKey": "sys:simpleIf",
+        "InputParams": {
+          "condition": {
+            "Value": "$= {wm_ui_visible} == false"
+          }
+        },
+        "OutputParams": {},
+        "IfSteps": [
+          {
+            "StepRunnerKey": "sys:notify",
+            "InputParams": {
+              "type": {
+                "Value": "Info"
+              },
+              "msg": {
+                "Value": "微信素材整理：正在启动并检查环境…"
+              },
+              "maxLines": {
+                "Value": "10"
+              },
+              "clickAction": {
+                "Value": ""
+              }
+            },
+            "OutputParams": {},
+            "Note": "原生点击反馈：在 C# 编译及后台引导之前显示。",
+            "Disabled": false,
+            "Collapsed": false,
+            "DelayMs": 0
+          }
+        ],
+        "Note": "没有可见产品窗口时，使用 Quicker 原生点击反馈。",
+        "Disabled": false,
+        "Collapsed": true,
+        "DelayMs": 0
+      },
+      {
+        "StepRunnerKey": "sys:assign",
+        "InputParams": {
+          "input": {
+            "VarKey": "quicker_in_param"
+          },
+          "stopIfFail": {
+            "Value": "1"
+          }
+        },
+        "OutputParams": {
+          "isSuccess": null,
+          "output": "wm_entry",
+          "errMessage": null
+        },
+        "Note": "读取 Quicker 默认点击或右键参数。",
+        "Disabled": false,
+        "Collapsed": false,
+        "DelayMs": 0
+      },
+      {
+        "StepRunnerKey": "sys:csscript",
+        "InputParams": {
+          "mode": {
+            "Value": "normal_roslyn"
+          },
+          "script": {
+            "Value": "//.cs\nusing System;\nusing System.IO;\nusing System.Diagnostics;\nusing System.Text;\nusing System.Globalization;\nusing System.Security.Cryptography;\npublic static class Wmf20Route\n{\n // Decode raw streams: the bootstrap writes UTF-8, but pre-script Windows errors may use ANSI/OEM.\n static string Decode(byte[] bytes)\n {\n  if(bytes.Length==0)return \"\";\n  if(bytes.Length>=2 && bytes[0]==255 && bytes[1]==254)return Encoding.Unicode.GetString(bytes,2,bytes.Length-2);\n  if(bytes.Length>=2 && bytes[0]==254 && bytes[1]==255)return Encoding.BigEndianUnicode.GetString(bytes,2,bytes.Length-2);\n  try { return new UTF8Encoding(false,true).GetString(bytes).TrimStart('\\uFEFF'); } catch(DecoderFallbackException) {}\n  // .NET Framework has Windows code pages; .NET Core may need the optional provider.\n  try {\n   var t=Type.GetType(\"System.Text.CodePagesEncodingProvider, System.Text.Encoding.CodePages\",false);\n   if(t!=null) {\n    var provider=t.GetProperty(\"Instance\").GetValue(null,null);\n    var register=typeof(Encoding).GetMethod(\"RegisterProvider\");\n    if(register!=null)register.Invoke(null,new object[]{provider});\n   }\n  } catch {}\n  foreach(int cp in new[]{CultureInfo.CurrentCulture.TextInfo.ANSICodePage,CultureInfo.CurrentCulture.TextInfo.OEMCodePage}) {\n   try {return Encoding.GetEncoding(cp,EncoderFallback.ExceptionFallback,DecoderFallback.ExceptionFallback).GetString(bytes);}catch{}\n  }\n  return Encoding.Default.GetString(bytes);\n }\n public static void Exec(Quicker.Public.IStepContext c)\n {\n  c.SetVarValue(\"wm_launcher_ok\",false); c.SetVarValue(\"wm_launcher_error\",\"\");\n  try {\n   string command=(Convert.ToString(c.GetVarValue(\"wm_entry\"))??\"\").Trim();\n   if(command==\"\")command=\"collect\";\n   if(Array.IndexOf(new[]{\"collect\",\"environment\",\"update\",\"open\",\"groups\"},command)<0)throw new InvalidOperationException(\"未知入口，未执行收集。\");\n   string project=@\"C:\\Jzh.software\\WMF-2.0-E4D-Candidate\";\n   string bootstrap=Path.Combine(project,\"StartProductR4.ps1\");\n   if(!File.Exists(bootstrap))throw new InvalidOperationException(\"请先在隔离测试机完整解压 E4-D 候选到 \"+project);\n   // Only launch the exact bootstrap distributed with this action.\n   using(var hash=SHA256.Create()) using(var f=File.OpenRead(bootstrap)) {\n    string actual=BitConverter.ToString(hash.ComputeHash(f)).Replace(\"-\",\"\");\n    if(!string.Equals(actual,\"89286B194CD71B880050B9722604F48E53A91AECD777A8C2D6542612FF108F9E\",StringComparison.OrdinalIgnoreCase))throw new InvalidOperationException(\"启动脚本与动作版本不一致。请在独立测试目录解压匹配的 E4-D 候选并使用配套动作。\");\n   }\n   string manifest=Path.Combine(project,\"DEV4.source-manifest.json\");\n   if(!File.Exists(manifest))throw new InvalidOperationException(\"缺少 DEV4 工程清单，请重新解压完整包。\");\n   using(var hash=SHA256.Create()) using(var f=File.OpenRead(manifest)) {\n    string actual=BitConverter.ToString(hash.ComputeHash(f)).Replace(\"-\",\"\");\n    if(!string.Equals(actual,\"0C437A7975DD10BF44F6ACA7C34D64B942A73D4693EC41394505669D51D18A75\",StringComparison.OrdinalIgnoreCase))throw new InvalidOperationException(\"DEV4 工程清单与配套动作不一致，请重新解压匹配完整包。\");\n   }\n   string powershell=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System),@\"WindowsPowerShell\\v1.0\\powershell.exe\");\n   string args=\"-NoProfile -STA -File \\\"\"+bootstrap+\"\\\" -Command \"+command+\" -Quicker\"+(Convert.ToBoolean(c.GetVarValue(\"wm_ui_visible\"))?\" -ExistingUi\":\"\");\n   var psi=new ProcessStartInfo(powershell,args){WorkingDirectory=project,UseShellExecute=false,CreateNoWindow=true,RedirectStandardOutput=true,RedirectStandardError=true};\n   using(var p=Process.Start(psi)) {\n    if(p==null)throw new InvalidOperationException(\"无法启动 WMF 引导程序。\");\n    string output,error; byte[] rawOut,rawErr;\n    using(var outBytes=new MemoryStream()) using(var errBytes=new MemoryStream()) {\n     var stdout=p.StandardOutput.BaseStream.CopyToAsync(outBytes); var stderr=p.StandardError.BaseStream.CopyToAsync(errBytes);\n     p.WaitForExit(); stdout.GetAwaiter().GetResult();stderr.GetAwaiter().GetResult();\n     rawOut=outBytes.ToArray();rawErr=errBytes.ToArray();output=Decode(rawOut);error=Decode(rawErr);\n    }\n    string diagnostic=\"\";\n    try { string dir=Path.Combine(project,\".r4-product\",\"launches\");Directory.CreateDirectory(dir);diagnostic=Path.Combine(dir,\"quicker-\"+Guid.NewGuid().ToString(\"N\")+\".log\");File.WriteAllBytes(diagnostic+\".stdout.bin\",rawOut);File.WriteAllBytes(diagnostic+\".stderr.bin\",rawErr);File.WriteAllText(diagnostic,\"Command: \"+command+\"\\r\\nExit: \"+p.ExitCode+\"\\r\\nSTDOUT:\\r\\n\"+output+\"\\r\\nSTDERR:\\r\\n\"+error,Encoding.UTF8); }catch {}\n    if(p.ExitCode==2 && Array.IndexOf(output.Split(new[]{'\\r','\\n'},StringSplitOptions.RemoveEmptyEntries),\"WMF_RESULT:CANCELLED\")>=0){c.SetVarValue(\"wm_launcher_cancelled\",true);return;}\n    if(p.ExitCode!=0 || Array.IndexOf(output.Split(new[]{'\\r','\\n'},StringSplitOptions.RemoveEmptyEntries),\"WMF_RESULT:HANDOFF\")<0){\n     string detail=string.IsNullOrWhiteSpace(error)?output:error;\n     if(detail.IndexOf(\"about_Execution_Policies\",StringComparison.OrdinalIgnoreCase)>=0 || (detail.Contains(\"SecurityError\") && detail.Contains(\"UnauthorizedAccess\")))\n      detail=\"当前设备的 PowerShell 策略拒绝执行启动脚本。请在按现行策略允许运行该脚本的测试环境复验。\\n\"+detail;\n     if(detail.Length>1800)detail=detail.Substring(0,1800)+\"…\";\n     throw new InvalidOperationException(\"启动引导未确认产品接管（退出码 \"+p.ExitCode+\"）。\\n\"+detail+(diagnostic==\"\"?\"\":\"\\n诊断：\"+diagnostic));\n    }\n   }\n   c.SetVarValue(\"wm_launcher_ok\",true);\n  } catch(Exception ex){c.SetVarValue(\"wm_launcher_error\",ex.Message);}\n }\n}"
+          },
+          "reference": {
+            "Value": ""
+          },
+          "runOnUiThread": {
+            "Value": "staLongRun"
+          },
+          "stopIfFail": {
+            "Value": "0"
+          }
+        },
+        "OutputParams": {
+          "isSuccess": "wm_launcher_step_success",
+          "rtn": null,
+          "errMessage": "wm_launcher_step_error"
+        },
+        "Note": "等待启动引导返回；仅确认产品接管后结束。",
+        "Disabled": false,
+        "Collapsed": true,
+        "DelayMs": 0
+      },
+      {
+        "StepRunnerKey": "sys:simpleIf",
+        "InputParams": {
+          "condition": {
+            "Value": "$= {wm_launcher_step_success} == false"
+          }
+        },
+        "OutputParams": {},
+        "IfSteps": [
+          {
+            "StepRunnerKey": "sys:notify",
+            "InputParams": {
+              "type": {
+                "Value": "Error"
+              },
+              "msg": {
+                "Value": "$= \"微信素材整理启动脚本失败：\" + {wm_launcher_step_error}"
+              },
+              "maxLines": {
+                "Value": "10"
+              },
+              "clickAction": {
+                "Value": ""
+              }
+            },
+            "OutputParams": {},
+            "Note": "C# 启动宿主本身失败时使用 Quicker 原生错误提示",
+            "Disabled": false,
+            "Collapsed": false,
+            "DelayMs": 0
+          }
+        ],
+        "Note": "防止 C# 模块编译/执行失败后静默结束",
+        "Disabled": false,
+        "Collapsed": true,
+        "DelayMs": 0
+      },
+      {
+        "StepRunnerKey": "sys:simpleIf",
+        "InputParams": {
+          "condition": {
+            "Value": "$= {wm_launcher_step_success} == true && {wm_launcher_ok} == false && {wm_launcher_cancelled} == false"
+          }
+        },
+        "OutputParams": {},
+        "IfSteps": [
+          {
+            "StepRunnerKey": "sys:notify",
+            "InputParams": {
+              "type": {
+                "Value": "Error"
+              },
+              "msg": {
+                "Value": "$= \"微信素材整理未启动：\" + {wm_launcher_error}"
+              },
+              "maxLines": {
+                "Value": "14"
+              },
+              "clickAction": {
+                "Value": ""
+              }
+            },
+            "OutputParams": {},
+            "Note": "管理进程异常且没有自行给用户提示时，使用 Quicker 原生错误提示",
+            "Disabled": false,
+            "Collapsed": false,
+            "DelayMs": 0
+          }
+        ],
+        "Note": "启动未确认时由 Quicker 原生错误提示；产品界面接管后不再提示。",
+        "Disabled": false,
+        "Collapsed": true,
+        "DelayMs": 0
+      },
+      {
+        "StepRunnerKey": "sys:simpleIf",
+        "InputParams": {
+          "condition": {
+            "Value": "$= {wm_launcher_cancelled} == true"
+          }
+        },
+        "OutputParams": {},
+        "IfSteps": [
+          {
+            "StepRunnerKey": "sys:notify",
+            "InputParams": {
+              "type": {
+                "Value": "Info"
+              },
+              "msg": {
+                "Value": "微信素材整理：已取消首次构建，未执行收集。"
+              },
+              "maxLines": {
+                "Value": "10"
+              },
+              "clickAction": {
+                "Value": ""
+              }
+            },
+            "OutputParams": {},
+            "Note": "原生点击反馈：在 C# 编译及后台引导之前显示。",
+            "Disabled": false,
+            "Collapsed": false,
+            "DelayMs": 0
+          }
+        ],
+        "Note": "取消反馈，不把取消标为业务成功。",
+        "Disabled": false,
+        "Collapsed": true,
+        "DelayMs": 0
+      }
+    ]
+  },
+  "UseSource": false,
+  "Metadata": {
+    "LastEditTimeUtc": "2026-11-25T03:49:14Z",
+    "CreateTimeUtc": "2026-11-24T12:15:00Z"
+  },
+  "Options": {
+    "MinQuickerVersion": "1.36.7",
+    "ContextMenuData": "[fa:Light_Cog]环境维护|environment\n[fa:Light_SyncAlt]上游项目更新|update\n[fa:Light_FolderOpen]打开已收集素材|open\n[fa:Light_Users]常用群聊管理|groups",
+    "AllowScrollTrigger": false,
+    "enableFloatButtonDoubleClickTrigger": false,
+    "EnableEvaluateVariable": false,
+    "DoNotClosePanel": false,
+    "LimitSingleInstance": false
+  },
+  "Settings": {
+    "SkipWhenStopRunningActions": false,
+    "SkipCheckUpdate": true,
+    "AutoUpdate": false,
+    "KeepInfoWhenUpdate": false
+  },
+  "Association": {
+    "IsImageProcessor": false,
+    "ReturnImageFromFirstScreenShotStep": true,
+    "IsTextProcessor": false,
+    "ReturnTextFromGetSelectedTextStep": true,
+    "TextMatchExpression": "",
+    "TextMinLength": 0,
+    "TextMaxLength": 0,
+    "IsHtmlProcessor": false,
+    "IsFileProcessor": false,
+    "FileMinCount": 0,
+    "FileMaxCount": 0,
+    "AllowedFileExtensions": "",
+    "RequireAllFileMatchExt": false,
+    "SearchBoxPlaceholder": "",
+    "IsWindowProcessor": false,
+    "EnableRealtimeSearch": false,
+    "UrlPattern": ""
+  },
+  "UserLimitation": 0
+}

@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <QuickerHome Condition="'$(QuickerHome)' == ''">$(ProgramFiles)\Quicker</QuickerHome>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <RouteFile Condition="'$(RouteFile)' == ''">Route.cs</RouteFile>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="Checks.cs;$(RouteFile)" />
+    <Compile Include="$(PreflightFile)" Condition="'$(PreflightFile)' != ''" />
+
+    <Reference Include="Quicker"><HintPath>$(QuickerHome)\Quicker.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="Quicker.Public"><HintPath>$(QuickerHome)\Quicker.Public.dll</HintPath><Private>false</Private></Reference>
+  </ItemGroup>
+</Project>

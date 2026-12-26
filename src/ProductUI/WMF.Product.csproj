@@ -1,0 +1,37 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <AssemblyName>WMF.Product</AssemblyName>
+    <Version>2.0.0-rc</Version>
+    <Product>微信素材整理</Product>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
+    <ApplicationIcon>WMF.ico</ApplicationIcon>
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <StartupObject>Program</StartupObject>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="Program.cs" />
+    <Compile Include="../Launcher/PythonRuntime.cs" Link="PythonRuntime.cs" />
+    <Compile Include="InstanceRouter.cs" />
+    <Compile Include="RuleLayoutEditor.cs" />
+    <Compile Include="ProductStyle.cs" />
+    <Compile Include="GroupWizard.cs" />
+    <PackageReference Include="AntdUI" Version="[2.4.19]" />
+  </ItemGroup>
+  <Target Name="IdentifyWmfSource" BeforeTargets="GetAssemblyAttributes">
+    <GetFileHash Files="$(MSBuildProjectDirectory)/../../DEV4.source-manifest.json" Algorithm="SHA256">
+      <Output TaskParameter="Hash" PropertyName="WmfSourceHash" />
+    </GetFileHash>
+    <PropertyGroup>
+      <InformationalVersion>$(Version)+$(WmfSourceHash.Substring(0,12).ToLowerInvariant())</InformationalVersion>
+    </PropertyGroup>
+  </Target>
+  <Target Name="VerifyWmfEntrySource" BeforeTargets="CoreCompile">
+    <Error Condition="!Exists('$(MSBuildProjectDirectory)/Program.cs')" Text="WMF_ENTRY_SOURCE_MISSING: src/ProductUI/Program.cs. Restore the full source overlay." />
+  </Target>
+</Project>

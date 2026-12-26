@@ -1,0 +1,10 @@
+{
+  "schema_version": 1,
+  "provider": {"package":"wechatauto-replica","project":"https://github.com/fanyuantaier/wechatauto-replica","adapter":"wechat-v1"},
+  "candidate": {"version":"1.3.0.1","filename":"wechatauto_replica-1.3.0.1-py3-none-any.whl","sha256":"87211e2c45a63f222b19ca494fac178a3c466b2e638de4a077e1f1fa368b2196"},
+  "reference": {"version":"1.2.0.3","filename":"wechatauto_replica-1.2.0.3-py3-none-any.whl","sha256":"66d4574c2989a601900ddf30f2ea4bab63020bef195c8518d48f0ec0ce8ce733"},
+  "reviewed_updates": [{"version": "1.3.0.4", "sha256": "6c2822fc25ad56453e359c2c6c0122e663f1bbf5ae29ca1a8d597b71502631ed", "db_sha256": "851f994df4b5e706f43bcc5030cde28e6dc58f2dbad713cda0588c5467cd0f6c", "media_sha256": "67c78bc5cb997a4c2ef8e64676f7276e168367d57847f48fab525a338f568a64", "lock_sha256": "37db7cf529450109f94810159153f84a8366496793e214c4e1f85db8da611563", "media_review": "PASS"}],
+  "lock_scope":"top_level_wheel_only",
+  "dependency_lock":"PENDING",
+  "activation_allowed":false
+}

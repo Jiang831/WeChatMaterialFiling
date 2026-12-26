@@ -1,0 +1,116 @@
+name: Release Build (Windows x64 Source + Prebuilt)
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Release version without leading v (e.g. 2.0.13)"
+        required: true
+        default: "2.0.13"
+      create_draft_release:
+        description: "Create a GitHub Draft Release (requires manual publish)"
+        type: boolean
+        required: false
+        default: false
+  push:
+    tags:
+      - "v*.*.*"
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Python 3.12 (x64)
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12.4"
+          architecture: "x64"
+
+      - name: Setup .NET 10 SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.x"
+
+      - name: Resolve release version
+        id: meta
+        shell: pwsh
+        run: |
+          if ("${{ github.event_name }}" -eq "push" -and "${{ github.ref_name }}" -match '^v([0-9]+\.[0-9]+\.[0-9]+)$') {
+            $ver = $Matches[1]
+          } else {
+            $ver = "${{ inputs.version }}"
+          }
+          if ($ver -notmatch '^[0-9]+\.[0-9]+\.[0-9]+$') {
+            throw "Invalid release version: $ver"
+          }
+          echo "version=$ver" >> $env:GITHUB_OUTPUT
+
+      - name: Install hash-locked Pillow for Python regression
+        shell: pwsh
+        run: |
+          python -m pip install --disable-pip-version-check --no-input --only-binary=:all: --no-deps --require-hashes -r config/desktop-dependencies-win312.txt
+
+      - name: Verify source manifest and run Python regression
+        shell: pwsh
+        run: |
+          python -B -X utf8 -c "import pathlib, sys; sys.path.insert(0, 'src'); import verify_r4e4; print(verify_r4e4.verify_source(pathlib.Path('.')))"
+          python -B -X utf8 -m unittest discover -s tests -b
+
+      - name: Deterministic Windows x64 self-contained publish
+        shell: pwsh
+        env:
+          EnableSourceControlManagerQueries: "false"
+          IncludeSourceRevisionInInformationalVersion: "false"
+          DebugType: "None"
+          ContinuousIntegrationBuild: "true"
+        run: |
+          $root = (Get-Location).Path
+          dotnet publish src/ProductUI/WMF.Product.csproj -c Release -r win-x64 --self-contained true -o dist/publish "-p:PathMap=$root=/_/WMF2"
+
+      - name: Build dual-mode release bundle (source + prebuilt + Quicker action)
+        shell: pwsh
+        run: |
+          python -B -X utf8 tools/SourceRoute/make.py dist/release "${{ github.repository }}" --version "${{ steps.meta.outputs.version }}" --prebuilt-dir dist/publish
+          Get-Content dist/release/SHA256SUMS.txt
+
+      - name: Verify prebuilt and source checksums
+        shell: pwsh
+        run: |
+          Get-Content dist/release/SHA256SUMS.txt | ForEach-Object {
+            $parts = $_ -split '  ', 2
+            $actual = (Get-FileHash -LiteralPath (Join-Path 'dist/release' $parts[1]) -Algorithm SHA256).Hash.ToLowerInvariant()
+            if ($actual -ne $parts[0]) { throw "Checksum mismatch for $($parts[1])" }
+          }
+
+      - name: Upload workflow artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: wmf-release-v${{ steps.meta.outputs.version }}
+          path: |
+            dist/release/WMF-source.zip
+            dist/release/WMF-product-win-x64.zip
+            dist/release/WMF-source.v2.json
+            dist/release/SHA256SUMS.txt
+          if-no-files-found: error
+
+      - name: Create Draft Release (manual review before publish)
+        if: ${{ github.event_name == 'push' || inputs.create_draft_release }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: pwsh
+        run: |
+          $tag = "v${{ steps.meta.outputs.version }}"
+          gh release create $tag `
+            dist/release/WMF-source.zip `
+            dist/release/WMF-product-win-x64.zip `
+            dist/release/WMF-source.v2.json `
+            dist/release/SHA256SUMS.txt `
+            --draft `
+            --title "微信素材整理 ${{ steps.meta.outputs.version }}" `
+            --notes "自动构建的 Windows x64 草稿发行包（含完整开源源码、免装 .NET SDK 预编译包、Quicker 2 动作及 SHA256SUMS）。请核对构建日志与校验和后手动发布。"
