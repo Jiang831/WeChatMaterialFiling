@@ -55,7 +55,7 @@ def jpeg_compare(pa,pb):
 
 def run_local(args,timeout=60):
     try:
-        r=subprocess.run(args,stdin=subprocess.DEVNULL,capture_output=True,timeout=timeout,check=False)
+        r=subprocess.run(args,stdin=subprocess.DEVNULL,capture_output=True,timeout=timeout,check=False,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
         return r.stdout if r.returncode==0 and not r.stderr.strip() else None
     except (OSError,subprocess.TimeoutExpired):return None
 

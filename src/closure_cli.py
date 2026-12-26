@@ -137,8 +137,8 @@ def main():
                 if a.plan_stdin:
                     from product_plan import validate_plan
                     validate_plan(RuleStore(root),plan)
-                    rc=subprocess.run(cmd+['--plan-stdin']+(['--r4-run'] if a.r4_run else []),input=json.dumps(plan,ensure_ascii=True).encode('ascii'),env=rm.safe_env(),cwd=folder).returncode
-                else: rc=subprocess.call(cmd,env=rm.safe_env(),cwd=folder)
+                    rc=subprocess.run(cmd+['--plan-stdin']+(['--r4-run'] if a.r4_run else []),input=json.dumps(plan,ensure_ascii=True).encode('ascii'),env=rm.safe_env(),cwd=folder,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0)).returncode
+                else: rc=subprocess.call(cmd,env=rm.safe_env(),cwd=folder,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
                 try: current=f.load(root/'logs'/filename)
                 except (OSError,ValueError): current={}
                 if current.get('run_id')==rid and current.get('version')==f.VERSION: return rc

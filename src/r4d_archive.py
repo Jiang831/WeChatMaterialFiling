@@ -79,7 +79,7 @@ def metadata(path,kind):
         exe=shutil.which('ffprobe')
         if not exe:return {'metadata_status':'validator_unavailable'}
         try:
-            proc=subprocess.run([exe,'-v','error','-show_entries','format=format_name,duration:format_tags=creation_time,com.apple.quicktime.creationdate:stream=codec_type,width,height,codec_name:stream_tags=creation_time','-of','json',str(Path(path).resolve())],capture_output=True,timeout=12,check=True)
+            proc=subprocess.run([exe,'-v','error','-show_entries','format=format_name,duration:format_tags=creation_time,com.apple.quicktime.creationdate:stream=codec_type,width,height,codec_name:stream_tags=creation_time','-of','json',str(Path(path).resolve())],capture_output=True,timeout=12,check=True,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
             if len(proc.stdout)>262144:return {'metadata_status':'output_too_large'}
             raw=json.loads(proc.stdout);fmt=raw.get('format',{});tags=fmt.get('tags',{})
             result={'format':fmt.get('format_name'),'duration':fmt.get('duration'),'container_creation':tags.get('creation_time'),'streams':raw.get('streams',[])}

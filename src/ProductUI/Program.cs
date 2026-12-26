@@ -142,7 +142,7 @@ internal sealed partial class ProductForm : Form
     readonly string Root;
     readonly bool acceptance;
     const string Version="S4-R4-D-DEV4";
-    internal const string AppVersion="2.0.13";
+    internal const string AppVersion="2.0.14";
     internal const string ReleaseRepo="Jiang831/WeChatMaterialFiling";
     static string? DetectWeChatVersion(){
         var paths=new List<string>();
@@ -172,7 +172,7 @@ internal sealed partial class ProductForm : Form
         var clean=version.Trim();
         if(clean=="4.1.15.56"||clean.StartsWith("4.1.15.",StringComparison.Ordinal))return ("已验证稳定",null);
         if(clean.StartsWith("4.2.",StringComparison.Ordinal))
-            return ("已启用离线 V2 解图",$"检测到电脑微信 {clean}，已启用内置纯离线 V2 图片解密通道（已知全链路实测基线为 4.1.15.56）。如遇个别读图待办，可在「设置与维护」查看。");
+            return ("已启用离线 V2 解图",$"检测到电脑微信 {clean}，已启用内置纯离线 V2 图片解密通道（已在 4.2.1.57 实测通过）。如遇前台消息定位受限，可在微信手动切至目标群聊。");
         return ("已检测（未单独验证）",null);
     }
     void ShowSilentSummaryToast(string title,string message,ToolTipIcon tipIcon=ToolTipIcon.Info){
@@ -219,7 +219,7 @@ internal sealed partial class ProductForm : Form
         Root = acceptanceRoot ?? DeploymentRoot(dir);
         acceptance = acceptanceRoot != null;
         project=dir;entry=mode;
-        if(mode=="collect"&&!acceptance&&File.Exists(Path.Combine(Root,".wmf-project.json")))WindowState=FormWindowState.Minimized;
+        if(mode=="collect"&&!acceptance&&SilentCollectPreferred()&&File.Exists(Path.Combine(Root,".wmf-project.json")))WindowState=FormWindowState.Minimized;
         Text=acceptance?"WMF 2.0 · 本机隔离验收":"微信素材整理";
         StartPosition=FormStartPosition.CenterScreen;
         // The shell still owns the slot size. Fill it from the high-resolution
@@ -475,7 +475,7 @@ internal sealed partial class ProductForm : Form
         if(IsDisposed||!IsHandleCreated)return false;
         try {
             BeginInvoke(new Action(()=>{
-                if(cmd!="collect"){Show();if(WindowState==FormWindowState.Minimized)WindowState=FormWindowState.Normal;Activate();}
+                if(cmd!="collect"||!SilentCollectPreferred()){Show();if(WindowState==FormWindowState.Minimized)WindowState=FormWindowState.Normal;Activate();}
                 if(cmd=="collect"&&(collectRequest||preparingCollection||answer!=null||commands.Contains(cmd)))return;
                 // A click during collection must remain a navigation request even if the task
                 // finishes while another operation delays dispatch.
@@ -487,18 +487,21 @@ internal sealed partial class ProductForm : Form
         }catch(InvalidOperationException){return false;}
     }
     async Task Drain(){if(!ready||busy||commands.Count==0)return;var cmd=commands.Dequeue();await Safe(()=>Route(cmd));}
-    async Task Route(string cmd){if(cmd!="collect"&&cmd!="focus_collection"){Show();if(WindowState==FormWindowState.Minimized)WindowState=FormWindowState.Normal;Activate();}
+    async Task Route(string cmd){if((cmd!="collect"&&cmd!="focus_collection")||!SilentCollectPreferred()){Show();if(WindowState==FormWindowState.Minimized)WindowState=FormWindowState.Normal;Activate();}
         if(!File.Exists(Path.Combine(Root,".wmf-project.json"))){pendingRoute=cmd;await EnvironmentPage();return;}
         switch(cmd){case "collect":await QuickCollect();break;case "preferences":await Preferences();break;case "environment":await EnvironmentPage();break;case "update":await UpdatePage();break;case "open":await OpenPage();scopeBar?.Controls.Find("groupSearch",true).FirstOrDefault()?.Focus();break;case "groups":await CollectionPage();break;default:await CollectionPage();break;}}
-    async Task Safe(Func<Task> work){if(busy)return;busy=true;busySince=DateTime.UtcNow;feedbackTimer.Start();elapsed.Text="";versionPager.Enabled=listTools.Enabled=actions.Enabled=list.Enabled=false;subpage.Enabled=scopeBar!=null;LockScope();try{await work();}catch(Exception ex){Write("未完成："+ex.Message);status.Text="操作未完成："+ex.Message;}finally{busy=false;feedbackTimer.Stop();elapsed.Text="";Running(collecting);if(!collecting&&(status.Text.StartsWith("正在读取")||status.Text.StartsWith("请选择")||status.Text=="等待确认…"||status.Text=="正在处理当前操作…"||status.Text=="正在处理…"))status.Text="";versionPager.Enabled=listTools.Enabled=actions.Enabled=list.Enabled=subpage.Enabled=true;ResizeRegions();ApplyTaskControls();_ = Drain();}}
+    static string FriendlyError(string message)=>message.Length>0&&message.All(ch=>ch is >= 'A' and <= 'Z' or >= '0' and <= '9' or '_')?ReasonText(message):message;
+    async Task Safe(Func<Task> work){if(busy)return;busy=true;busySince=DateTime.UtcNow;feedbackTimer.Start();elapsed.Text="";versionPager.Enabled=listTools.Enabled=actions.Enabled=list.Enabled=false;subpage.Enabled=scopeBar!=null;LockScope();try{await work();}catch(Exception ex){Write("未完成："+ex.Message);status.Text="操作未完成："+FriendlyError(ex.Message);}finally{busy=false;feedbackTimer.Stop();elapsed.Text="";Running(collecting);if(!collecting&&(status.Text.StartsWith("正在读取")||status.Text.StartsWith("请选择")||status.Text=="等待确认…"||status.Text=="正在处理当前操作…"||status.Text=="正在处理…"))status.Text="";versionPager.Enabled=listTools.Enabled=actions.Enabled=list.Enabled=subpage.Enabled=true;ResizeRegions();ApplyTaskControls();_ = Drain();}}
     bool Stopping=>abortPreparation||(activeRun!=null&&
         (stoppingRun==activeRun||(S(lastTaskProgress?["task"]?["id"])==activeRun&&S(lastTaskProgress?["task"]?["state"])=="cancel_requested")));
     void UpdateStop(){
         bool stopping=Stopping;
         stopSlot.Visible=page=="collect"&&(preparingCollection||collecting||stopping);
         safeStop.Enabled=(preparingCollection||collecting)&&!stopping;
-        safeStop.Text=stopping?"停止中…":"安全停止";
-        safeStop.AccessibleDescription=stopping?"已请求停止，等待安全检查点":preparingCollection?"取消本次启动":collecting?"在安全检查点停止当前任务":"当前没有运行中的任务";
+        string wantText=stopping?"停止中…":"安全停止";
+        string wantDesc=stopping?"已请求停止，等待安全检查点":preparingCollection?"取消本次启动":collecting?"在安全检查点停止当前任务":"当前没有运行中的任务";
+        if(safeStop.Text!=wantText)safeStop.Text=wantText;
+        if(safeStop.AccessibleDescription!=wantDesc)safeStop.AccessibleDescription=wantDesc;
     }
     async Task RequestSafeStop(){
         if(Stopping)return;
@@ -521,7 +524,36 @@ internal sealed partial class ProductForm : Form
             }
         }finally{ApplyTaskControls();}
     }
-    void ApplyTaskControls(){UpdateStop();LockScope();taskStatus.Text=collecting&&page!="collect"?(lastTaskProgress==null?"收集任务启动中":TaskLine(lastTaskProgress)):"";foreach(Control c in actions.Controls){if(c.Tag is "pause-fill"){c.Visible=collecting&&fillActive;c.Enabled=c.Visible&&!Stopping;c.Text=pauseRequested?"继续补录":"暂停补录";}if(c.Tag is string tag&&tag=="write")c.Enabled=!collecting;if(c.Tag is "auto-fill")c.Enabled=!collecting&&!preparingCollection;if(c.Tag is "task-version")c.Enabled=list.CurrentRow?.Tag is int;if(c.Tag is "task-directories")c.Enabled=Arr(lastTaskProgress?["directories"]).Count>0;if(c.Tag is "rule-selected")c.Enabled=list.CurrentRow?.Tag is JsonObject;if(c.Tag is "rule-selected-write")c.Enabled=!collecting&&list.CurrentRow?.Tag is JsonObject;if(c.Tag is string start&&start=="start"){c.Enabled=!preparingCollection;c.Text=collecting?"查看当前任务":"收集新素材";ProductStyle.Button((Button)c,!collecting&&!preparingCollection);}}}
+    Button? startButtonRef; bool? startButtonPrimary;
+    void ApplyTaskControls(){
+        UpdateStop();LockScope();
+        string nextTaskStatus=collecting&&page!="collect"?(lastTaskProgress==null?"收集任务启动中":TaskLine(lastTaskProgress)):"";
+        if(taskStatus.Text!=nextTaskStatus)taskStatus.Text=nextTaskStatus;
+        foreach(Control c in actions.Controls){
+            if(c.Tag is "pause-fill"){
+                bool vis=collecting&&fillActive;
+                bool en=vis&&!Stopping;
+                string txt=pauseRequested?"继续补录":"暂停补录";
+                if(c.Visible!=vis)c.Visible=vis;
+                if(c.Enabled!=en)c.Enabled=en;
+                if(c.Text!=txt)c.Text=txt;
+            }
+            if(c.Tag is string tag&&tag=="write"){bool en=!collecting;if(c.Enabled!=en)c.Enabled=en;}
+            if(c.Tag is "auto-fill"){bool en=!collecting&&!preparingCollection;if(c.Enabled!=en)c.Enabled=en;}
+            if(c.Tag is "task-version"){bool en=list.CurrentRow?.Tag is int;if(c.Enabled!=en)c.Enabled=en;}
+            if(c.Tag is "task-directories"){bool en=Arr(lastTaskProgress?["directories"]).Count>0;if(c.Enabled!=en)c.Enabled=en;}
+            if(c.Tag is "rule-selected"){bool en=list.CurrentRow?.Tag is JsonObject;if(c.Enabled!=en)c.Enabled=en;}
+            if(c.Tag is "rule-selected-write"){bool en=!collecting&&list.CurrentRow?.Tag is JsonObject;if(c.Enabled!=en)c.Enabled=en;}
+            if(c.Tag is string start&&start=="start"){
+                bool en=!preparingCollection;
+                string txt=collecting?"查看当前任务":"收集新素材";
+                bool primary=!collecting&&!preparingCollection;
+                if(c.Enabled!=en)c.Enabled=en;
+                if(c.Text!=txt)c.Text=txt;
+                if(startButtonRef!=c||startButtonPrimary!=primary){startButtonRef=(Button)c;startButtonPrimary=primary;ProductStyle.Button((Button)c,primary);}
+            }
+        }
+    }
     void GuardWrite(){if(collecting)throw new InvalidOperationException("收集运行中，暂不能修改规则、环境或候选。");}
     void Write(string line){if(IsDisposed)return;if(InvokeRequired){BeginInvoke(new Action(()=>Write(line)));return;}if(log.TextLength>160000)log.Clear();log.AppendText(line+Environment.NewLine);}
     void Live(string line){if(IsDisposed)return;if(InvokeRequired){BeginInvoke(new Action(()=>Live(line)));return;}Write(line);if(!string.IsNullOrWhiteSpace(line)&&busy)status.Text=line.Length>140?line[..140]+"…":line;}
@@ -891,14 +923,15 @@ internal sealed partial class ProductForm : Form
         try{return Task.FromResult(dialog.ShowDialog(this)==DialogResult.OK);}
         finally{answer=null;}
     }
-    sealed record ScopePrefs(string Mode,string[]? Last,string[] Fixed,string? Click="collect",bool? Notify=true);
+    sealed record ScopePrefs(string Mode,string[]? Last,string[] Fixed,string? Click="collect",bool? Notify=true,bool? Silent=false);
     string ScopeFile=>Path.Combine(acceptance?Root:Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"WeChatMaterialFiling","collection-scope.json");
     static string ModeTitle(string mode)=>mode switch{"fixed"=>"固定群聊","all"=>"全部启用",_=>"跟随勾选"};
+    bool SilentCollectPreferred()=>ReadScope().Silent==true;
     ScopePrefs ReadScope(){
         if(!File.Exists(ScopeFile))return new("last",null,Array.Empty<string>());
         try{
             var value=JsonSerializer.Deserialize<ScopePrefs>(File.ReadAllText(ScopeFile));
-            if(value!=null&&value.Mode is ("last" or "all" or "fixed")&&value.Fixed!=null&&(value.Last!=null||value.Click!=null||value.Notify!=null))return value;
+            if(value!=null&&value.Mode is ("last" or "all" or "fixed")&&value.Fixed!=null&&(value.Last!=null||value.Click!=null||value.Notify!=null||value.Silent!=null))return value;
         }catch(Exception){}
         status.Text="无法读取收集范围，请重新设置。";
         return new("last",Array.Empty<string>(),Array.Empty<string>());
@@ -1029,6 +1062,8 @@ internal sealed partial class ProductForm : Form
         foreach(var r in enabled)checks.Rows.Add(false,S(r["display_name"]),AccountName(r),S(r["destination"]));
         var selectFixed=new Button{AutoSize=true};
         actions.Controls.Add(selectFixed);
+        var silentCheck=new ThemeCheck{Text="左键收集时最小化后台运行",AutoSize=true,Checked=prefs.Silent==true,Margin=new Padding(Dp(10),Dp(8),Dp(6),0)};
+        actions.Controls.Add(silentCheck);
         var notifyCheck=new ThemeCheck{Text="静默收集完成后显示结果气泡",AutoSize=true,Checked=prefs.Notify!=false,Margin=new Padding(Dp(10),Dp(8),Dp(6),0)};
         actions.Controls.Add(notifyCheck);
         void FixedCaption()=>selectFixed.Text=enabled.All(x=>draft.Contains(S(x["rule_id"])))?"取消全选":"全选当前群聊";
@@ -1059,7 +1094,7 @@ internal sealed partial class ProductForm : Form
         Add(actions,"保存",async()=>{
             var fixedIds=mode.SelectedIndex==1?enabled.Select(r=>S(r["rule_id"])).Where(draft.Contains).ToArray():prefs.Fixed;
             if(mode.SelectedIndex==1&&fixedIds.Length==0){status.Text="请至少勾选一个固定群聊。";return;}
-            WriteScope(new(new[]{"last","fixed","all"}[mode.SelectedIndex],prefs.Last??(enabled.Length==0?null:enabled.Select(r=>S(r["rule_id"])).ToArray()),fixedIds,clicks[click.SelectedIndex],notifyCheck.Checked));
+            WriteScope(new(new[]{"last","fixed","all"}[mode.SelectedIndex],prefs.Last??(enabled.Length==0?null:enabled.Select(r=>S(r["rule_id"])).ToArray()),fixedIds,clicks[click.SelectedIndex],notifyCheck.Checked,silentCheck.Checked));
             changedRules=true;await Task.Yield();BeginInvoke(new Action(Close));
         },true);
         ReturnButton();ShowSubpage(checks);
@@ -1106,14 +1141,18 @@ internal sealed partial class ProductForm : Form
         if(scopeBar==null)return;
         bool locked=busy||preparingCollection||collecting;
         foreach(Control row in scopeBar.Controls)foreach(Control c in row.Controls){
-            if(c is CheckBox check)check.AutoCheck=!locked&&check.Tag is string rid&&rows.Any(r=>S(r["rule_id"])==rid&&B(r["enabled"]));
+            if(c is CheckBox check){
+                bool wantAuto=!locked&&check.Tag is string rid&&rows.Any(r=>S(r["rule_id"])==rid&&B(r["enabled"]));
+                if(check.AutoCheck!=wantAuto)check.AutoCheck=wantAuto;
+            }
             if(c is Panel panel)foreach(Control child in panel.Controls)if(child is Button action){
                 // Only editing mutates the active rule. Directory and menu
                 // access remain available while the worker holds its lock.
-                action.Enabled=action.Name is "openGroup" or "groupMenu" ||
+                bool wantEn=action.Name is "openGroup" or "groupMenu" ||
                     (action.Name=="editGroup"?!locked:!busy&&!preparingCollection);
+                if(action.Enabled!=wantEn)action.Enabled=wantEn;
             }
-            if(c is Button button)button.Enabled=!locked;
+            if(c is Button button){bool wantEn=!locked;if(button.Enabled!=wantEn)button.Enabled=wantEn;}
         }
     }
     sealed class GroupSummaryLabel:Label{
@@ -1714,7 +1753,7 @@ internal sealed partial class ProductForm : Form
         }
     }
     static string LocalDate(string value)=>DateTimeOffset.TryParse(value,out var dt)?dt.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss"):value;
-    static string ReasonText(string value)=>value switch {"PENDING_BACKUP_FAILED"=>"无法备份归档记录，待办未更改。请检查磁盘空间和权限。","PENDING_STATE_CHANGED"=>"这条待办已变化，请刷新后重试。","MANUAL_IMPORT_FAILED"=>"未能录入，原文件保留。","TASK_NOT_READY"=>"补录任务准备中，请稍后再暂停。","MANUAL_FILE_CHANGED"=>"所选文件已变化，请重新选择。","MANUAL_MEDIA_ONLY"=>"仅可绑定已识别的图片或视频。",""=>"","OBSERVATION_ONLY_PRODUCTION_GATE_BLOCKED"=>"本轮已结束，未核验全部历史","SAFE_RULE_BOUNDARY"=>"已在安全检查点停止","HOST_OR_WORKER_INTERRUPTED"=>"任务异常中断，未自动重跑","REPORT_MISSING"=>"报告缺失，请查看本地诊断","REPORT_MISMATCH" or "REPORT_RULE_COUNT_MISMATCH"=>"报告归属或统计不一致，需检查诊断","LEGACY_BLOCKED" or "ALL_RULES_BLOCKED"=>"收集条件未满足，请检查运行环境或群聊","LEGACY_ERROR" or "NO_RULE_EXECUTED" or "LEGACY_EXIT_MISMATCH"=>"后台执行异常，请查看本地诊断","SAVED_ACCOUNT_UNAVAILABLE" or "ACCOUNT_MISMATCH"=>"账号不可用，请核对微信登录","SAVED_GROUP_NOT_DISCOVERED"=>"未发现此群聊，请核对群聊范围","IMAGE_ORIGINAL_UNCONFIRMED"=>"尚未确认原图","VIDEO_HIGH_QUALITY_UNCONFIRMED"=>"尚未确认高清视频","MERGED_RECORD_UNCONFIRMED"=>"合并转发的条目无法全部核对，请单独发送所需文件","MERGED_FILE_SOURCE_UNCONFIRMED"=>"已识别转发附件，未核准同群原文件。请检查日期范围和原消息下载状态","ATTACHMENT_TYPE_UNCONFIRMED"=>"附件类型或消息结构无法核实，请在微信中确认，必要时单独发送原文件","ATTACHMENT_METADATA_MISSING"=>"缺少文件名、大小或内容校验信息，请检查原文件并重试","MEDIA_NOT_AVAILABLE"=>"素材未取到，请在电脑微信中下载后重试","SOURCE_MISSING"=>"未找到原消息，请检查微信同步或清理情况","PUBLISH_INTENT"=>"归档写入曾中断，请重试以核对并续存","UNSAFE_ARTIFACT_PATH"=>"文件位置异常，已停止保存，请检查本机目录","IMAGE_KEY_UNAVAILABLE"=>"读取组件未能获取图片解密密钥，已保留待办。请确认微信已登录，打开对应图片后重试","IMAGE_READ_TIMEOUT"=>"图片读取超时。已有归档保留，可稍后重试","UPSTREAM_WARNING" or "UPSTREAM_CALL_FAILED"=>"微信读取组件未返回可验证的素材。请检查登录与同步状态，或在组件更新后重试","VIDEO_ORIGINAL_EXPIRED"=>"微信提示原视频已过期，普通版可能仍可用","VIDEO_EXPIRED_OR_DELETED"=>"微信提示视频已过期或已被删除","VIDEO_EMPTY_PLACEHOLDER"=>"本机视频缓存全为空字节，请在微信中重新下载后重试","MEDIA_DECODE_FAILED"=>"已取得素材数据，但无法安全解码，请检查文件或格式","MEDIA_VALIDATOR_UNAVAILABLE"=>"缺少媒体校验工具","QUALITY_POLICY"=>"不符合当前品质规则","MESSAGE_METADATA_MISMATCH"=>"文件大小或内容校验不一致，请在微信重新下载后重试","SOURCE_IDENTITY_MISMATCH" or "RECOVERY_IDENTITY_UNCONFIRMED"=>"原消息身份不一致，已保留记录，请核对来源","ARTIFACT_IO_FAILED" or "ITEM_EXECUTION_FAILED"=>"文件读取或处理失败","INVALID_PUBLISH_ROOT" or "TARGET_UNSUPPORTED"=>"目标目录不可用，请检查连接和权限","missing_needs_confirmation"=>"缺失文件等待确认","legacy_unknown"=>"历史保存状态未核实","changed"=>"目标文件内容已变化，不覆盖","unavailable"=>"目标目录或文件不可访问","outside_current_root"=>"位于历史目录","SCAN_CANCELLED"=>"已停止本群扫描或回查，已保存记录保留","HISTORY_RULE_UNAVAILABLE"=>"所选规则已停用或删除，请重新选择","SCAN_INDEX_UNAVAILABLE" or "SCAN_INDEX_COUNT_MISMATCH" or "SCAN_INDEX_INVALID"=>"无法核对本群本地历史清单。请检查微信是否已同步，保留原记录后重试","SCAN_INDEX_MISMATCH"=>"本群消息清单与读取结果不一致，自动重试后仍有差异，已停止本群收集","MESSAGE_IDENTITY_CHANGED"=>"已有消息的身份信息发生变化，已停止本群收集，请检查微信同步状态","SCAN_RETRY_LOST_MESSAGES"=>"重扫后有消息消失，已停止本群收集。请检查电脑微信的同步状态","SCAN_REVERSE_MISMATCH"=>"前后两次扫描的消息不一致，已停止本群收集。请等微信同步完成后重试","SCAN_REVERSE_UNAVAILABLE"=>"当前读取组件不支持双向核对，请检查环境","SCAN_BOUNDARY_MISMATCH"=>"相邻分页或消息末尾不一致，本群已停止，请重新收集","SCAN_PAGE_OVERLAP" or "SCAN_ORDER_CHANGED" or "SCAN_CHANGED_DURING_RECHECK"=>"扫描时消息发生变化，本群未继续处理，请重试","TASK_CONFLICT"=>"已有写入任务，稍后重试","NEED_APPROVAL" or "APPROVAL_CHALLENGE_INVALID" or "SCOPE_CHANGED_REVIEW_AGAIN"=>"授权需重新确认",_=>"原因未映射，请查看专业诊断"};
+    static string ReasonText(string value)=>value switch {"PENDING_BACKUP_FAILED"=>"无法备份归档记录，待办未更改。请检查磁盘空间和权限。","PENDING_STATE_CHANGED"=>"这条待办已变化，请刷新后重试。","MANUAL_IMPORT_FAILED"=>"未能录入，原文件保留。","TASK_NOT_READY"=>"补录任务准备中，请稍后再暂停。","MANUAL_FILE_CHANGED"=>"所选文件已变化，请重新选择。","MANUAL_MEDIA_ONLY"=>"仅可绑定已识别的图片或视频。",""=>"","OBSERVATION_ONLY_PRODUCTION_GATE_BLOCKED"=>"本轮已结束，未核验全部历史","SAFE_RULE_BOUNDARY"=>"已在安全检查点停止","HOST_OR_WORKER_INTERRUPTED"=>"任务异常中断，未自动重跑","REPORT_MISSING"=>"报告缺失，请查看本地诊断","REPORT_MISMATCH" or "REPORT_RULE_COUNT_MISMATCH"=>"报告归属或统计不一致，需检查诊断","LEGACY_BLOCKED" or "ALL_RULES_BLOCKED"=>"收集条件未满足，请检查运行环境或群聊","LEGACY_ERROR" or "NO_RULE_EXECUTED" or "LEGACY_EXIT_MISMATCH"=>"后台执行异常，请查看本地诊断","SAVED_ACCOUNT_UNAVAILABLE" or "ACCOUNT_MISMATCH"=>"账号不可用，请核对微信登录","SAVED_GROUP_NOT_DISCOVERED"=>"未发现此群聊，请核对群聊范围","IMAGE_ORIGINAL_UNCONFIRMED"=>"尚未确认原图","VIDEO_HIGH_QUALITY_UNCONFIRMED"=>"尚未确认高清视频","MERGED_RECORD_UNCONFIRMED"=>"合并转发的条目无法全部核对，请单独发送所需文件","MERGED_FILE_SOURCE_UNCONFIRMED"=>"已识别转发附件，未核准同群原文件。请检查日期范围和原消息下载状态","ATTACHMENT_TYPE_UNCONFIRMED"=>"附件类型或消息结构无法核实，请在微信中确认，必要时单独发送原文件","ATTACHMENT_METADATA_MISSING"=>"缺少文件名、大小或内容校验信息，请检查原文件并重试","MEDIA_NOT_AVAILABLE"=>"素材未取到，请在电脑微信中下载后重试","SOURCE_MISSING"=>"未找到原消息，请检查微信同步或清理情况","PUBLISH_INTENT"=>"归档写入曾中断，请重试以核对并续存","UNSAFE_ARTIFACT_PATH"=>"文件位置异常，已停止保存，请检查本机目录","IMAGE_KEY_UNAVAILABLE"=>"读取组件未能获取图片解密密钥，已保留待办。请确认微信已登录，打开对应图片后重试","IMAGE_READ_TIMEOUT"=>"图片读取超时。已有归档保留，可稍后重试","UPSTREAM_WARNING" or "UPSTREAM_CALL_FAILED"=>"微信读取组件未返回可验证的素材。请检查登录与同步状态，或在组件更新后重试","VIDEO_ORIGINAL_EXPIRED"=>"微信提示原视频已过期，普通版可能仍可用","VIDEO_EXPIRED_OR_DELETED"=>"微信提示视频已过期或已被删除","VIDEO_EMPTY_PLACEHOLDER"=>"本机视频缓存全为空字节，请在微信中重新下载后重试","MEDIA_DECODE_FAILED"=>"已取得素材数据，但无法安全解码，请检查文件或格式","MEDIA_VALIDATOR_UNAVAILABLE"=>"缺少媒体校验工具","QUALITY_POLICY"=>"不符合当前品质规则","MESSAGE_METADATA_MISMATCH"=>"文件大小或内容校验不一致，请在微信重新下载后重试","SOURCE_IDENTITY_MISMATCH" or "RECOVERY_IDENTITY_UNCONFIRMED"=>"原消息身份不一致，已保留记录，请核对来源","ARTIFACT_IO_FAILED" or "ITEM_EXECUTION_FAILED"=>"文件读取或处理失败","INVALID_PUBLISH_ROOT" or "TARGET_UNSUPPORTED"=>"目标目录不可用，请检查连接和权限","missing_needs_confirmation"=>"缺失文件等待确认","legacy_unknown"=>"历史保存状态未核实","changed"=>"目标文件内容已变化，不覆盖","unavailable"=>"目标目录或文件不可访问","outside_current_root"=>"位于历史目录","SCAN_CANCELLED"=>"已停止本群扫描或回查，已保存记录保留","HISTORY_RULE_UNAVAILABLE"=>"所选规则已停用或删除，请重新选择","SCAN_INDEX_UNAVAILABLE" or "SCAN_INDEX_COUNT_MISMATCH" or "SCAN_INDEX_INVALID"=>"无法核对本群本地历史清单。请检查微信是否已同步，保留原记录后重试","SCAN_INDEX_MISMATCH"=>"本群消息清单与读取结果不一致，自动重试后仍有差异，已停止本群收集","MESSAGE_IDENTITY_CHANGED"=>"已有消息的身份信息发生变化，已停止本群收集，请检查微信同步状态","SCAN_RETRY_LOST_MESSAGES"=>"重扫后有消息消失，已停止本群收集。请检查电脑微信的同步状态","SCAN_REVERSE_MISMATCH"=>"前后两次扫描的消息不一致，已停止本群收集。请等微信同步完成后重试","SCAN_REVERSE_UNAVAILABLE"=>"当前读取组件不支持双向核对，请检查环境","SCAN_BOUNDARY_MISMATCH"=>"相邻分页或消息末尾不一致，本群已停止，请重新收集","SCAN_PAGE_OVERLAP" or "SCAN_ORDER_CHANGED" or "SCAN_CHANGED_DURING_RECHECK"=>"扫描时消息发生变化，本群未继续处理，请重试","TASK_CONFLICT"=>"已有写入任务，稍后重试","OPERATION_BLOCKED"=>"当前操作受限或无法在现状态执行，请稍后重试或查看诊断日志","BRIDGE_BLOCKED"=>"后台服务暂时无法执行该操作，请检查微信状态后重试","NEED_APPROVAL" or "APPROVAL_CHALLENGE_INVALID" or "SCOPE_CHANGED_REVIEW_AGAIN"=>"授权需重新确认",_=>"原因未映射，请查看专业诊断"};
     static string ResultText(JsonNode? task,JsonNode? data=null)=>
         S(task?["snapshot"]?["mode"])=="all_history" && S(task?["state"])=="partial" && data!=null
         ? HistoryResult(data) :S(task?["state"])=="partial"&&S(task?["reason"])=="OBSERVATION_ONLY_PRODUCTION_GATE_BLOCKED"&&!B(task?["incomplete"])&&!Arr(data?["rules"]).Any(e=>S(e?["stage"])=="rule_complete"&&S(e?["status"]) is not ("COMPLETE_OBSERVED" or "COMPLETE")||B(e?["budget_exhausted"])||I(e?["counts"]?["failed"])>0)?"本轮结束":StateText(S(task?["state"]));
@@ -1848,37 +1887,48 @@ internal sealed partial class ProductForm : Form
         return info;
     }
     static string RuleDetail(JsonNode? data,int index){var group=Arr(data?["task"]?["snapshot"]?["rules"])[index-1];var scan=Phase(data,index,"scan_complete")??Phase(data,index,"scan");var collect=Phase(data,index,"collection_complete")??Phase(data,index,"collection");var pub=Phase(data,index,"publication_complete")??Phase(data,index,"publication");var end=Phase(data,index,"rule_complete");var recovery=Phase(data,index,"missing_recovery_complete");return S(group?["display_name"])+" · 账号别名："+(S(group?["account_alias"])==""?"未记录":S(group?["account_alias"])+(S(group?["account_alias_source"])=="local_label"?"（本地标识）":""))+"\r\n本轮观察消息 "+Num(scan?["scanned"])+" · 素材处理 "+WorkCount(collect)+" · 内部归档 "+Count(collect?["counts"],"archived")+" · 内容重复 "+Count(collect?["counts"],"duplicate")+FilterDetail(scan,collect)+(end?["verified_identities"]==null?"":"\r\n已核对处理记录 "+Num(end?["verified_identities"])+" 条")+CheckpointDetail(end)+(collect?["upgrades"] is JsonObject upgrades?"\r\n已升级图片 "+Count(upgrades,"upgraded_image")+" · 已升级视频 "+Count(upgrades,"upgraded_video")+" · 未升级 "+Count(upgrades,"not_improved")+" · 升级失败 "+Count(upgrades,"failed")+(I(upgrades["failed"])>0?"（保留已有归档）":"")+(collect?["upgrade_reasons"] is JsonObject failures&&failures.Count>0?"\r\n升级失败原因："+Reasons(failures):""):"")+"\r\n本轮新写入目标文件 "+Count(pub?["counts"],"published")+" · 历史记录跳过 "+Count(pub?["counts"],"history_skipped")+" · 本轮素材待办 "+Count(collect?["counts"],"pending")+" · 累计待办 "+Num(collect?["pending_total"])+" · 本轮精确恢复 "+Count(recovery?["counts"],"recollected_exact")+(I(pub?["counts"]?["history_skipped"])>0?"\r\n按记录跳过仅统计本轮候选文件，不含历史版本。可在「缺失恢复」检查文件是否仍在。":"")+"\r\n结果："+GroupResult(S(end?["status"]))+" / "+GroupResult(S(pub?["status"]))+" · "+ReasonText(S(end?["reason"]))+"\r\n本轮待办原因："+Reasons(collect?["pending_reasons"])+"；累计待办原因："+Reasons(collect?["pending_reasons_total"])+"；保存异常："+Reasons(pub?["reasons"])+(pub?["reason"]==null?"":"；"+ReasonText(S(pub["reason"])));}
-    void RenderTaskProgress(JsonNode? data){if(data==null)return;lastTaskProgress=data;var task=data["task"];var rid=S(task?["id"]);string line=TaskLine(data);taskStatus.Text="";if(page!="collect")return;
-        var groups=Arr(task?["snapshot"]?["rules"]);var latest=data["latest"];summary.Text=ObservedDone(data)?Outcome(data):TaskName(task)+" · "+line;if(ObservedDone(data))status.Text="已处理可见范围，未核验全部历史。";
+    void RenderTaskProgress(JsonNode? data){if(data==null)return;lastTaskProgress=data;var task=data["task"];var rid=S(task?["id"]);string line=TaskLine(data);string nextTaskStatus="";if(page!="collect"){if(taskStatus.Text!=nextTaskStatus)taskStatus.Text=nextTaskStatus;return;}
+        var groups=Arr(task?["snapshot"]?["rules"]);
+        string summaryLine=ObservedDone(data)?Outcome(data):TaskName(task)+" · "+line;
+        string statusTail=ObservedDone(data)?"已处理可见范围，未核验全部历史。":"";
         if(S(task?["state"]) is "completed" or "partial"){
             if(groups.Count==1&&S(task?["snapshot"]?["mode"]) is ("foreground_pending" or "rule_retry")){
                 var work=Phase(data,1,"collection_complete");
-                summary.Text=TaskName(task)+" · "+RetrySummary(work);
-                status.Text=I(work?["retry_activity"]?["skipped_expired"])>0?"请定位原消息或人工补录。":"本轮已结束，详见任务历史。";
-                taskStatus.Text=ResultText(task,data)+" · "+RunElapsed(task);
+                summaryLine=TaskName(task)+" · "+RetrySummary(work);
+                statusTail=I(work?["retry_activity"]?["skipped_expired"])>0?"请定位原消息或人工补录。":"本轮已结束，详见任务历史。";
+                nextTaskStatus=ResultText(task,data)+" · "+RunElapsed(task);
             }else if(groups.Count==1&&S(task?["snapshot"]?["mode"])=="force"){
                 var upgrades=Phase(data,1,"collection_complete")?["upgrades"];
-                summary.Text=ResultText(task,data)+" · 升级图片 "+Count(upgrades,"upgraded_image")+" · 升级视频 "+Count(upgrades,"upgraded_video")+" · 升级失败 "+Count(upgrades,"failed");
-                status.Text="已有文件保留，可在素材中查看当前品质。";
+                summaryLine=ResultText(task,data)+" · 升级图片 "+Count(upgrades,"upgraded_image")+" · 升级视频 "+Count(upgrades,"upgraded_video")+" · 升级失败 "+Count(upgrades,"failed");
+                statusTail="已有文件保留，可在素材中查看当前品质。";
             }else if(!ObservedDone(data)){
-                summary.Text=TaskName(task)+" · "+line;
-                status.Text="点击群聊旁的待办查看未保存的素材。";
+                summaryLine=TaskName(task)+" · "+line;
+                statusTail="点击群聊旁的待办查看未保存的素材。";
             }
         }
         bool active=S(task?["state"]) is "queued" or "running" or "cancel_requested";
-        status.Text=active?line:S(task?["state"]) is "completed" or "partial"?summary.Text+" · "+status.Text:summary.Text;
-        summary.Text="";
+        string nextStatus=active?line:S(task?["state"]) is "completed" or "partial"?summaryLine+" · "+statusTail:summaryLine;
+        if(taskStatus.Text!=nextTaskStatus)taskStatus.Text=nextTaskStatus;
+        if(status.Text!=nextStatus)status.Text=nextStatus;
+        if(summary.Text.Length!=0)summary.Text="";
         if(layout.RowStyles[3].Height!=0)ResizeRegions();
         displayedTask=rid;
         foreach(var pair in groupProgress){
             int index=Array.FindIndex(groups.ToArray(),g=>S(g?["rule_id"])==pair.Key);
             var label=pair.Value;
-            if(index<0){label.Text=label.Tag as string??"";collectionTips.SetToolTip(label,label.AccessibleDescription);continue;}
+            if(index<0){
+                string fallback=label.Tag as string??"";
+                if(label.Text!=fallback)label.Text=fallback;
+                string tip0=label.AccessibleDescription??"";
+                if(collectionTips.GetToolTip(label)!=tip0)collectionTips.SetToolTip(label,tip0);
+                continue;
+            }
             var cells=ProgressCells(data,index+1);
-            label.Text=$"{cells[0]}  ·  消息 {cells[1]}  新保存 {cells[3]}  待办 {cells[4]}  处理 {cells[2]}";
-            var info=label.Text;
-            label.Text=collecting?cells[0]+" · 已保存 "+cells[3]:label.Tag as string??"";
-            collectionTips.SetToolTip(label,label.AccessibleDescription+Environment.NewLine+info);
+            var info=$"{cells[0]}  ·  消息 {cells[1]}  新保存 {cells[3]}  待办 {cells[4]}  处理 {cells[2]}";
+            var nextText=collecting?cells[0]+" · 已保存 "+cells[3]:label.Tag as string??"";
+            if(label.Text!=nextText)label.Text=nextText;
+            var nextTip=label.AccessibleDescription+Environment.NewLine+info;
+            if(collectionTips.GetToolTip(label)!=nextTip)collectionTips.SetToolTip(label,nextTip);
         }
         ApplyTaskControls();
     }
@@ -3064,7 +3114,7 @@ internal sealed partial class ProductForm : Form
 internal sealed partial class ProductForm
 {
     bool fillActive, pauseRequested;
-    protected override bool ShowWithoutActivation => entry=="collect" && !acceptance && !ready;
+    protected override bool ShowWithoutActivation => entry=="collect" && !acceptance && !ready && WindowState==FormWindowState.Minimized;
 
     async Task ToggleFillPause()
     {

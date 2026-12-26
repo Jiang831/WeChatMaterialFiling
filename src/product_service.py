@@ -316,7 +316,7 @@ class Store:
         t=threading.Thread(target=watch,daemon=True);t.start()
         try:
             with captured_logs(path) as (out,err):
-                p=subprocess.run([sys.executable,'-u',str(Path(__file__).with_name('closure_cli.py')),'--root',str(self.root),'--plan-stdin','--run-id',rid,'--r4-run'],input=json.dumps(plan).encode('ascii'),stdout=out,stderr=err)
+                p=subprocess.run([sys.executable,'-u',str(Path(__file__).with_name('closure_cli.py')),'--root',str(self.root),'--plan-stdin','--run-id',rid,'--r4-run'],input=json.dumps(plan).encode('ascii'),stdout=out,stderr=err,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
         finally:stop.set();t.join()
         f.atomic_json(path/'worker.json',{'run_id':rid,'host_version':VERSION,'exit_code':p.returncode,'finished_utc':now()})
         report=path/'report.json'
@@ -434,7 +434,7 @@ def handle(s,q):
         if not valid:raise CoreError('INVALID_RUNTIME_COMMAND')
         with s.exclusive():
             s.recover_locked()
-            proc=subprocess.run([sys.executable,'-u',str(Path(__file__).with_name('runtime_manager.py')),'--root',str(s.root),*args],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+            proc=subprocess.run([sys.executable,'-u',str(Path(__file__).with_name('runtime_manager.py')),'--root',str(s.root),*args],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
             if proc.returncode:raise CoreError('RUNTIME_OPERATION_FAILED')
         return {}
     if cmd=='revoke':

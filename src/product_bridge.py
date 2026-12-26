@@ -660,7 +660,7 @@ def dispatch(root,q,child=False):
         if key is None:raise f.Blocked('SELECT_INTEGRATION_CANDIDATE_FIRST')
         rm.ready(base,key);folder=rm.candidate_path(base,key)
         code='import sys,runpy; sys.path.insert(0,sys.argv.pop(1)); runpy.run_module("product_bridge",run_name="__main__")'
-        p=subprocess.run([str(rm.python_at(folder)),'-I','-B','-X','utf8','-c',code,str(Path(__file__).parent),'--child','--root',str(root)],input=json.dumps(q,ensure_ascii=True).encode('ascii'),stdout=subprocess.PIPE,stderr=subprocess.PIPE,env=rm.safe_env(),cwd=folder,timeout=180)
+        p=subprocess.run([str(rm.python_at(folder)),'-I','-B','-X','utf8','-c',code,str(Path(__file__).parent),'--child','--root',str(root)],input=json.dumps(q,ensure_ascii=True).encode('ascii'),stdout=subprocess.PIPE,stderr=subprocess.PIPE,env=rm.safe_env(),cwd=folder,timeout=180,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
         try:out=json.loads(p.stdout)
         except ValueError:raise CoreError('BRIDGE_CHILD_INVALID_RESPONSE') from None
         if p.returncode!=0 or out.get('status')!='OK':raise CoreError(out.get('reason','BRIDGE_CHILD_FAILED'))

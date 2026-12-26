@@ -63,7 +63,7 @@
     },
     {
       "path": "src/closure_cli.py",
-      "sha256": "6e88c95d87e576754aff1fa3f8f6ac19a4e6c7b9cda36ae682248533156e4638"
+      "sha256": "587a634c2d4d5b1e6cd348a106449324d30f9c856c165718a85a615fe66803ab"
     },
     {
       "path": "src/collection_core.py",
@@ -99,7 +99,7 @@
     },
     {
       "path": "src/foundation.py",
-      "sha256": "c0efff7a171dfba626a4cd00a333a6ddcbd94f45f2d0e8441e0f7656cc76267d"
+      "sha256": "d6e16033a919130e5eb435d228b37032eaa27633da5b9c5c655b35024d5c66a5"
     },
     {
       "path": "src/full_media.py",
@@ -163,7 +163,7 @@
     },
     {
       "path": "src/media_equivalence.py",
-      "sha256": "433cf86aba22e4c8068edcfb894034400ab42fc2669538df92c99ce84fc4b59b"
+      "sha256": "931727a4114c5f214af8fc669c96a7ca8d5a67106410c1f2e7715aba2cd59e31"
     },
     {
       "path": "src/migrate_target_cli.py",
@@ -171,7 +171,7 @@
     },
     {
       "path": "src/offline_media_audit.py",
-      "sha256": "1969d77e625bb748708388910c2523833bdb7e2af292b0723d6e6d5657f1946f"
+      "sha256": "65f7ebc2bb594779b3ec3e44d380c6e1b51ddbb56c42f9f8763ae1c69e819ab9"
     },
     {
       "path": "src/offline_v2_image.py",
@@ -187,11 +187,11 @@
     },
     {
       "path": "src/product_bridge.py",
-      "sha256": "36fd3274dbd3be62afbc901b5f89c6c1181a5f7240bd2087823169d16a1a5b09"
+      "sha256": "374c28c3cc7a76a1a77a8054b7786a83db2e60d79dc841bfcd66c5af8d398dc5"
     },
     {
       "path": "src/product_dependencies.py",
-      "sha256": "aa9324f336cc4e9d1838f05981c0639c08a910f7c4d955904cd4698077e70c39"
+      "sha256": "33004100efa187f57f36c48191c2e1e58caf89445b8c97000bdb7051e88a0566"
     },
     {
       "path": "src/product_plan.py",
@@ -199,7 +199,7 @@
     },
     {
       "path": "src/product_service.py",
-      "sha256": "16620e9df21262b3d3afa69abc12ae715a02c576989b8859df4f8ef950ff6d78"
+      "sha256": "5ffd9f856659d0c2332f406b8b2be96a399f8dcaf3a1ca2f5fcb292844b86560"
     },
     {
       "path": "src/ProductUI/GroupWizard.cs",
@@ -215,7 +215,7 @@
     },
     {
       "path": "src/ProductUI/Program.cs",
-      "sha256": "a8210ab482dbddacae9eeac8fb3c3ea0054c938aa53139392ab7470283a21447"
+      "sha256": "d53e130be54a4c1e06c009c73e6caaf31c5e2d53f86ec305d579fec6af4ed6bf"
     },
     {
       "path": "src/ProductUI/RuleLayoutEditor.cs",
@@ -239,7 +239,7 @@
     },
     {
       "path": "src/r4d_archive.py",
-      "sha256": "67b5b2b91ab572141704cefe084b7ec7ca286722c5ad9234254c8498cca6ed43"
+      "sha256": "1e145978d98f12e2300a81200ffbabc859cfe6fe68610f7bf2cd487baf6efc0c"
     },
     {
       "path": "src/r4d_cleanup.py",
@@ -295,7 +295,7 @@
     },
     {
       "path": "src/runtime_manager.py",
-      "sha256": "a9462a840626eccc7bff137b2d9300ce40479e0f3530f0b0bac9ad31fb5af071"
+      "sha256": "11d93f6affde6c713347b5a461f9bcca34715c0858639053625d914d85fe4903"
     },
     {
       "path": "src/scan_cli.py",
@@ -415,7 +415,7 @@
     },
     {
       "path": "tests/test_r4e2_ui.py",
-      "sha256": "f6539f28d5320a212b3b51d327bd16d77c82608bd3415953f6a9c0296ee5a659"
+      "sha256": "3a09d4f43c4feae39d597028da154f961656ccb9dc2f07ab0879b2bb07dbebc7"
     },
     {
       "path": "tests/test_r4e3.py",

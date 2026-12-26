@@ -328,3 +328,17 @@ class MaterialNavigationTests(unittest.TestCase):
         self.assertIn("查看技术与安全说明",setup)
         self.assertIn("InstallPrebuilt(",install)
         self.assertIn("PrebuiltZip",native)
+
+    def test_v2014_window_focus_anti_flicker_and_silent_subprocesses(self):
+        root=Path(__file__).resolve().parents[1]
+        ui=(root/"src/ProductUI/Program.cs").read_text(encoding="utf-8")
+        self.assertIn("SilentCollectPreferred()",ui)
+        self.assertIn("左键收集时最小化后台运行",ui)
+        self.assertIn('"OPERATION_BLOCKED"=>',ui)
+        self.assertIn("FriendlyError(",ui)
+        self.assertIn("startButtonPrimary!=primary",ui)
+        render=ui.split("void RenderTaskProgress(",1)[1].split("static string[] ProgressCells(",1)[0]
+        self.assertNotIn('label.Text=$"{cells[0]}',render)
+        self.assertNotIn("summary.Text=ObservedDone",render)
+        for rel in ("src/product_service.py","src/closure_cli.py","src/product_bridge.py","src/r4d_archive.py","src/foundation.py","src/runtime_manager.py","src/product_dependencies.py"):
+            self.assertIn("CREATE_NO_WINDOW",(root/rel).read_text(encoding="utf-8"),rel)

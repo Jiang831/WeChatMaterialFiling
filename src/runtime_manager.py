@@ -42,7 +42,7 @@ def safe_env():
 
 def run(args, timeout=300, cwd=None, log_path=None):
     try:
-        p=subprocess.run([str(a) for a in args],env=safe_env(),cwd=cwd,stdout=subprocess.PIPE,stderr=subprocess.PIPE,timeout=timeout,check=False)
+        p=subprocess.run([str(a) for a in args],env=safe_env(),cwd=cwd,stdout=subprocess.PIPE,stderr=subprocess.PIPE,timeout=timeout,check=False,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
     except subprocess.TimeoutExpired as e:
         if log_path:
             log_path.write_bytes(b'TIMEOUT\n'+(e.stdout or b'')+b'\n--- STDERR ---\n'+(e.stderr or b''))

@@ -14,7 +14,7 @@ def tool_version(name):
     path=shutil.which(name)
     if not path:return None
     try:
-        proc=subprocess.run([path,'-version'],capture_output=True,timeout=4,check=True)
+        proc=subprocess.run([path,'-version'],capture_output=True,timeout=4,check=True,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
         match=re.match(rb'(?:ffmpeg|ffprobe) version ([A-Za-z0-9._+~-]{1,100})',proc.stdout)
         return match[1].decode('ascii') if match else None
     except (OSError,subprocess.SubprocessError):return None

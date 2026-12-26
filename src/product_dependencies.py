@@ -14,7 +14,7 @@ def pillow_ok(private=PRIVATE):
     p=subprocess.run([sys.executable,'-P','-S','-B','-c',
                       'from PIL import Image; import PIL,sys; Image.new("RGB", (1,1)); '
                       'print("Pillow", PIL.__version__, "required", sys.argv[1]); '
-                      'sys.exit(0 if PIL.__version__ == sys.argv[1] else 2)',expected],env=env)
+                      'sys.exit(0 if PIL.__version__ == sys.argv[1] else 2)',expected],env=env,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
     return p.returncode==0
 
 def install():
@@ -29,7 +29,7 @@ def install():
     try:
         env={k:v for k,v in os.environ.items() if not k.upper().startswith(('PIP_','PYTHON'))}
         env['PIP_CONFIG_FILE']=os.devnull
-        p=subprocess.run([sys.executable,'-m','pip','--isolated','install','--index-url','https://pypi.org/simple','--only-binary=:all:','--no-deps','--require-hashes','--target',str(stage),'-r',str(LOCK)],env=env)
+        p=subprocess.run([sys.executable,'-m','pip','--isolated','install','--index-url','https://pypi.org/simple','--only-binary=:all:','--no-deps','--require-hashes','--target',str(stage),'-r',str(LOCK)],env=env,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
         if p.returncode or not pillow_ok(stage):return 1
         stage.rename(PRIVATE);return 0
     finally:

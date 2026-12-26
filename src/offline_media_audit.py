@@ -122,7 +122,7 @@ def video_info(path, ffprobe=None):
     p=Path(path); result={'size_bytes':p.stat().st_size,'container':mp4_boxes(p),'movie_header':movie_metadata(p),'stream_probe':'NOT_AVAILABLE'}
     if not ffprobe:return result
     try:
-        run=subprocess.run([str(ffprobe),'-v','error','-protocol_whitelist','file,crypto,data','-show_entries','format=duration:stream=codec_type,codec_name,width,height,duration,avg_frame_rate','-of','json',str(p.resolve())],capture_output=True,timeout=30,check=False)
+        run=subprocess.run([str(ffprobe),'-v','error','-protocol_whitelist','file,crypto,data','-show_entries','format=duration:stream=codec_type,codec_name,width,height,duration,avg_frame_rate','-of','json',str(p.resolve())],capture_output=True,timeout=30,check=False,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
         if run.returncode!=0:result['stream_probe']='FAILED';return result
         data=json.loads(run.stdout); result['stream_probe']='METADATA_ONLY'
         def numeric(v):
