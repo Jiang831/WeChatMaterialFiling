@@ -56,6 +56,18 @@ jobs:
         run: |
           python -m pip install --disable-pip-version-check --no-input --only-binary=:all: --no-deps --require-hashes -r config/desktop-dependencies-win312.txt
 
+      - name: Ensure FFmpeg and FFprobe for media validation tests
+        shell: pwsh
+        run: |
+          if (-not (Get-Command ffmpeg -ErrorAction SilentlyContinue) -or -not (Get-Command ffprobe -ErrorAction SilentlyContinue)) {
+            choco install ffmpeg -y --no-progress
+            $env:Path = [System.Environment]::GetEnvironmentVariable("Path","Machine") + ";" + [System.Environment]::GetEnvironmentVariable("Path","User")
+            $ffdir = Split-Path (Get-Command ffmpeg).Source
+            echo "$ffdir" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+          }
+          ffmpeg -version | Select-Object -First 1
+          ffprobe -version | Select-Object -First 1
+
       - name: Verify source manifest and run Python regression
         shell: pwsh
         run: |
