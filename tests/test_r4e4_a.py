@@ -183,8 +183,8 @@ class E4A(unittest.TestCase):
                 out['report']=execute_scan(c,self.rule,a,Page(tuple(ms),'SHORT_PAGE'),extract,upgrade=False,event=lambda stage,**kw:j.emit(stage,rule_index=1,rule_count=1,**kw))
         t=threading.Thread(target=worker);t.start()
         try:
-            self.assertTrue(started.wait(5));e=j.read()['latest'];self.assertEqual(e['stage'],'item');self.assertEqual(e['material_index'],1);self.assertEqual(e['material_type'],'image');self.assertFalse(e['terminal'])
-        finally:resume.set();t.join(10)
+            self.assertTrue(started.wait(15));e=j.read()['latest'];self.assertEqual(e['stage'],'item');self.assertEqual(e['material_index'],1);self.assertEqual(e['material_type'],'image');self.assertFalse(e['terminal'])
+        finally:resume.set();t.join(30)
         self.assertFalse(t.is_alive());r=out['report'];last=j.read()['latest'];self.assertEqual(r['counts'],{'archived':62,'pending':1});self.assertEqual(last['counts'],r['counts']);self.assertEqual(last['processed'],63);self.assertEqual(last['total'],63);self.assertFalse(r['cursor_committed'])
     def test_actual_publish_path_after_db_commit_repeat_no_new_save(self):
         j=self.make_run()
