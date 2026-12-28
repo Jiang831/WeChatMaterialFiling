@@ -470,7 +470,8 @@ def archived_target(pilot,rule,q):
             USING(rule_id,account,chat,shard,local_id)
             WHERE i.rule_id=? AND i.account=? AND i.chat=? AND i.shard=? AND i.local_id=? AND i.seq=?
             AND v.digest=? AND ((i.state='archived' AND i.digest=v.digest) OR
-            (i.state='linked' AND i.quality=v.quality))""",
+            (i.state='linked' AND i.quality=v.quality) OR
+            (i.state='pending' AND i.reason='MERGED_MEDIA_NOT_DOWNLOADED' AND v.quality='attachment_forward_links_verified'))""",
             (rule.rule_id,rule.account,rule.chat,q.get('shard'),q.get('local_id'),q.get('seq'),q['digest'])).fetchone()
         if not row:raise CoreError('RULE_IDENTITY_MISMATCH')
         from full_media import FORWARDED_GROUP

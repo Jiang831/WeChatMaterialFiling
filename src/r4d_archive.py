@@ -187,7 +187,9 @@ def version_page(pilot,rule,view='all',offset=0,compare=None):
         sql="""WITH active AS (
             SELECT digest FROM items WHERE rule_id=? AND state='archived'
             UNION SELECT v.digest FROM items i JOIN r4d_source_versions v
-              USING(rule_id,account,chat,shard,local_id,quality) WHERE i.rule_id=? AND i.state='linked'
+              USING(rule_id,account,chat,shard,local_id)
+              WHERE i.rule_id=? AND ((i.state='linked' AND i.quality=v.quality)
+                OR (i.state='pending' AND i.reason='MERGED_MEDIA_NOT_DOWNLOADED' AND v.quality='attachment_forward_links_verified'))
         ), files AS (
             SELECT p.digest,p.path,p.size,a.digest IS NOT NULL AS current
             FROM r4d_publications p LEFT JOIN active a ON p.digest=a.digest
@@ -446,7 +448,7 @@ def retire_lower_tiers(c,rule,pilot,target,jobs):
         if c.execute("SELECT 1 FROM r4d_publications WHERE rule_id<>? AND path=? COLLATE NOCASE AND state IN ('saved','intent')",(rid,path)).fetchone():continue
         if c.execute('SELECT 1 FROM items WHERE rule_id=? AND digest=?',(rid,old)).fetchone():continue
         if c.execute("""SELECT 1 FROM r4d_source_versions v JOIN items i USING(rule_id,account,chat,shard,local_id)
-                        WHERE v.rule_id=? AND v.digest=? AND i.state='linked'""",(rid,old)).fetchone():continue
+                        WHERE v.rule_id=? AND v.digest=? AND (i.state='linked' OR (i.state='pending' AND i.reason='MERGED_MEDIA_NOT_DOWNLOADED'))""",(rid,old)).fetchone():continue
         event=c.execute("SELECT path,state FROM r4d_publication_events WHERE rule_id=? AND digest=? ORDER BY id DESC LIMIT 1",(rid,old)).fetchone()
         if not event or event[0]!=path or not event[1].startswith('owned:'):continue
         replacement=publication(c,rid,new)
@@ -507,7 +509,7 @@ def publish_jobs(dbpath,rule,target,pilot,jobs,progress=None,on_saved=None):
                 else:
                     from r4e_legacy import held
                     if held(c,rule.rule_id,h):counts['legacy_unknown']+=1;continue
-                    source=c.execute("SELECT body FROM r4d_source_versions WHERE rule_id=? AND digest=? ORDER BY CASE json_extract(body,'$.provenance') WHEN 'source_file_reference' THEN 3 WHEN 'peer_media' THEN 2 WHEN 'forward_reference' THEN 2 WHEN 'legacy_backfill' THEN 1 ELSE 0 END,account,chat,shard,local_id,quality LIMIT 1",(rule.rule_id,h)).fetchone()
+                    source=c.execute("SELECT body FROM r4d_source_versions WHERE rule_id=? AND digest=? ORDER BY CASE json_extract(body,'$.provenance') WHEN 'source_file_reference' THEN 3 WHEN 'peer_media' THEN 2 WHEN 'forward_reference' THEN 2 WHEN 'forward_local_record' THEN 2 WHEN 'legacy_backfill' THEN 1 ELSE 0 END,account,chat,shard,local_id,quality LIMIT 1",(rule.rule_id,h)).fetchone()
                     if local_state(target,legacy,h,size)=='present':
                         put(c,rule,h,legacy,size,'saved');counts['legacy_verified']+=1
                         release_outbox(c,rule,pilot,target,src,h,size);continue
@@ -559,20 +561,22 @@ def list_records(pilot,rule,offset=0,limit=50,*,query="",publication_filter="all
         # Prefer the extracted source's type, then the original observed message. No guessing from filename.
         def identity(alias):return f"{alias}.rule_id=i.rule_id AND {alias}.account=i.account AND {alias}.chat=i.chat AND {alias}.shard=i.shard AND {alias}.local_id=i.local_id"
         kind_sources=[]
-        if has_sources:kind_sources.append(f"(SELECT json_extract(v.body,'$.kind') FROM r4d_source_versions v WHERE {identity('v')} ORDER BY v.digest,v.quality LIMIT 1)")
+        if has_sources:kind_sources.append(f"(SELECT COALESCE(json_extract(v.body,'$.media_kind'),json_extract(v.body,'$.kind')) FROM r4d_source_versions v WHERE {identity('v')} AND i.state<>'pending' AND (i.digest IS NULL OR v.digest=i.digest) ORDER BY v.digest,v.quality LIMIT 1)")
         if 'observed_messages' in tables:kind_sources.append(f"(SELECT json_extract(o.body,'$.kind') FROM observed_messages o WHERE {identity('o')} LIMIT 1)")
         observed_time=(f"(SELECT json_extract(o.body,'$.create_time') FROM observed_messages o WHERE {identity('o')} LIMIT 1)"
                        if 'observed_messages' in tables else 'NULL')
         kind_expr="COALESCE("+",".join(kind_sources+["'unknown'"])+")" if kind_sources else "'unknown'"
-        # Expand a linked parent before filtering and paging. Unlike quality
-        # upgrades, different digests here correspond to different files.
+        # Expand a linked parent (or partially extracted merged-forward parent) before filtering and paging.
+        # Unlike quality upgrades, different digests here correspond to different files.
         items='items'
         if has_sources:
             items="""(SELECT * FROM items WHERE state<>'linked'
                       UNION ALL
-                      SELECT x.rule_id,x.account,x.chat,x.shard,x.local_id,x.seq,x.state,x.reason,v.digest,x.quality
-                      FROM items x JOIN r4d_source_versions v USING(rule_id,account,chat,shard,local_id,quality)
-                      WHERE x.state='linked')"""
+                      SELECT x.rule_id,x.account,x.chat,x.shard,x.local_id,x.seq,'linked' AS state,NULL AS reason,v.digest,
+                             COALESCE(json_extract(v.body,'$.media_quality'),v.quality) AS quality
+                      FROM items x JOIN r4d_source_versions v USING(rule_id,account,chat,shard,local_id)
+                      WHERE (x.state='linked' AND x.quality=v.quality)
+                         OR (x.state='pending' AND x.reason='MERGED_MEDIA_NOT_DOWNLOADED' AND v.quality='attachment_forward_links_verified'))"""
         where=['i.rule_id=?'];params=[rule.rule_id]
         if kind_filter!='all':
             if kind_filter=='file':where.append(kind_expr+" IN ('file','file_candidate')")
@@ -607,6 +611,7 @@ def list_records(pilot,rule,offset=0,limit=50,*,query="",publication_filter="all
             versions=[{'digest':v[0],'quality':v[1],'source':json.loads(v[2])} for v in c.execute('SELECT digest,quality,body FROM r4d_source_versions WHERE rule_id=? AND account=? AND chat=? AND shard=? AND local_id=? ORDER BY digest,quality',(rule.rule_id,account,chat,shard,lid))] if has_sources else []
             versions=[v for v in versions if v['digest'] not in retired]
             if state=='linked':versions=[v for v in versions if v['digest']==h]
+            elif state=='pending' and not h:versions=[]
             times={when for version in versions if (when:=sent_time(version['source'].get('create_time'))) is not None}
             if (when:=sent_time(observed_at)) is not None:times.add(when)
             sent_at=next(iter(times)).isoformat() if len(times)==1 else None
@@ -631,12 +636,12 @@ def preview_reorg(dbpath,rule,target,digests,*,source_roots=None):
             if not row or row[3]!='saved':jobs.append({'digest':h,'state':'unknown_publication'});continue
             old=Path(row[0]);base=next((p for p in sorted(roots,key=lambda p:len(p.parts),reverse=True) if old.is_relative_to(p)),None);state=local_state(base,old,h,row[2]) if base else 'outside_historical_roots';job={'digest':h,'old':str(old),'size':row[2],'state':state}
             if state!='present':jobs.append(job);continue
-            source=c.execute("SELECT body FROM r4d_source_versions WHERE rule_id=? AND digest=? ORDER BY CASE WHEN json_extract(body,'$.provenance') IN ('source_file_reference','forward_reference','peer_media') THEN 1 ELSE 0 END,account,chat,shard,local_id,quality LIMIT 1",(rule.rule_id,h)).fetchone()
+            source=c.execute("SELECT body FROM r4d_source_versions WHERE rule_id=? AND digest=? ORDER BY CASE WHEN json_extract(body,'$.provenance') IN ('source_file_reference','forward_reference','forward_local_record','peer_media') THEN 1 ELSE 0 END,account,chat,shard,local_id,quality LIMIT 1",(rule.rule_id,h)).fetchone()
             if legacy:
                 dst=target/old.relative_to(base)
             else:
                 if not source:job['state']='unknown_source_metadata';jobs.append(job);continue
-                body=json.loads(source[0]);kind='file' if body['kind']=='file_candidate' else body['kind']
+                body=json.loads(source[0]);kind=body.get('media_kind') or ('file' if body['kind']=='file_candidate' else body['kind'])
                 dst=target/relative_path(rule,rule.layout,kind,body,old,h,naming_time(c,rule.rule_id,h))
             key=str(dst).casefold()
             if local_state(target,dst,h,row[2])=='changed' or key in reserved and reserved[key]!=h:

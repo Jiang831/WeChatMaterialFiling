@@ -13,8 +13,9 @@ from collection_core import CoreError, Rule, digest
 from collection_plan import plan
 from configured_pilot import run_configured
 from full_media import (FullMediaCollector, IMAGE_QUALITIES, VIDEO_RAW, VIDEO_HD, IMAGE_EXACT, SOURCE_FILE,
-                        PEER_IMAGE,PEER_VIDEO,extract_media,media_nodes,high_spec,source_md5,
-                        ForwardLinks, FORWARD_PENDING, FORWARDED_GROUP, exact_row, declared_file_info, image_check, video_check)
+                        PEER_IMAGE,PEER_VIDEO,FORWARD_LOCAL_IMAGE,FORWARD_LOCAL_VIDEO,FORWARD_LOCAL_FILE,
+                        extract_media,media_nodes,high_spec,source_md5,media_allowed,
+                        ForwardLinks, FORWARD_PENDING, FORWARD_NOT_DOWNLOADED, FORWARDED_GROUP, exact_row, declared_file_info, image_check, video_check)
 from collection_pilot import pending
 from full_media import VIDEO_EXPIRED, RAW_EXPIRED, imported_video_available
 
@@ -533,17 +534,97 @@ class RecoveryCollector(FullMediaCollector):
             prepared[key]=(result,dest.relative_to(self.root).as_posix(),metadata(dest,ref.kind))
         return None if failed else prepared
 
+    def _prepare_local_forwards(self,r,m,group,work_dir):
+        """Extract and stage locally verified media from a merged forward's Rec/ or msg/file/."""
+        from target_publish import copy_one,checked
+        from r4d_archive import metadata
+        expected_q={'image':FORWARD_LOCAL_IMAGE,'video':FORWARD_LOCAL_VIDEO,'file':FORWARD_LOCAL_FILE}
+        prepared={}
+        unresolved=list(group.unresolved)
+        failed_keys={}
+        for ref in group.local_refs:
+            if ref.kind not in r.kinds:
+                unresolved.append((ref,'QUALITY_POLICY'))
+                continue
+            k=(ref.kind,ref.size,ref.md5)
+            if k in prepared:continue
+            if k in failed_keys:
+                unresolved.append((ref,failed_keys[k]))
+                continue
+            if not group.local_fetch:
+                failed_keys[k]=FORWARD_PENDING
+                unresolved.append((ref,FORWARD_PENDING))
+                continue
+            try:
+                result,err=group.local_fetch(ref,work_dir)
+            except (OSError,ValueError,AdapterError,CoreError,TypeError):
+                result,err=None,'ARTIFACT_IO_FAILED'
+            if err or not result:
+                why=err or FORWARD_NOT_DOWNLOADED
+                failed_keys[k]=why
+                unresolved.append((ref,why))
+                continue
+            want_status='message_metadata_verified' if ref.kind=='file' else 'local_media_verified'
+            if (result.status!=want_status or result.quality!=expected_q[ref.kind]
+                    or not result.original_name or not result.path
+                    or not re.fullmatch('[0-9a-f]{64}',result.sha256 or '')
+                    or type(result.size_bytes) is not int or result.size_bytes<=0):
+                failed_keys[k]='INVALID_RESULT'
+                unresolved.append((ref,'ITEM_EXECUTION_FAILED'))
+                continue
+            allowed=('file' in r.kinds) if ref.kind=='file' else media_allowed(result.quality,ref.kind,self.policy,r.kinds)
+            if not allowed:
+                failed_keys[k]='QUALITY_POLICY'
+                unresolved.append((ref,'QUALITY_POLICY'))
+                continue
+            try:
+                p=checked(Path(result.path))
+                if not p.resolve().is_relative_to(work_dir.resolve()) or not p.is_file() or p.stat().st_size!=result.size_bytes or digest(p)!=result.sha256:
+                    failed_keys[k]='STAGING_MISMATCH'
+                    unresolved.append((ref,'ARTIFACT_IO_FAILED'))
+                    continue
+                existing=self.db.execute('SELECT path,size FROM blobs WHERE rule_id=? AND digest=?',(r.rule_id,result.sha256)).fetchone()
+                reuse=False
+                if existing and existing[1]==result.size_bytes:
+                    try:
+                        self._check_blob(existing,result.sha256)
+                        blob_rel=existing[0]
+                        reuse=True
+                    except (CoreError,OSError):
+                        reuse=False
+                if not reuse:
+                    dest=self._safe(self._destination(r,m,ref.kind,result,p))
+                    copy_one(p,dest,result.sha256,result.size_bytes)
+                    blob_rel=dest.relative_to(self.root).as_posix()
+                    meta=metadata(dest,ref.kind)
+                else:
+                    meta=metadata(p,ref.kind)
+                prepared[k]=(result,blob_rel,meta,not reuse)
+            except (CoreError,OSError,ValueError,TypeError):
+                failed_keys[k]='ARTIFACT_IO_FAILED'
+                unresolved.append((ref,'ARTIFACT_IO_FAILED'))
+        return prepared,unresolved
+
     def finish_forward(self,r,m,group):
-        """Bind all occurrences to verified originals in one transaction, never publish a parent blob."""
+        """Bind all occurrences to verified originals or local Rec/ payloads in one transaction."""
         from r4d_archive import now,init
-        if not self.r4d_ledger or not group.links:return False
-        prepared=self.peer_originals(r,m,group)
-        if prepared is None:return False
+        has_local=bool(group.local_refs or group.unresolved)
+        if not self.r4d_ledger or not (group.links or group.local_refs):return False
+        prepared=self.peer_originals(r,m,group) if group.links else {}
+        if prepared is None and not has_local:return False
+        peer_failed=prepared is None
+        if peer_failed:prepared={}
+        local_prepared={}
+        local_unresolved=list(group.unresolved)
+        if has_local:
+            with tempfile.TemporaryDirectory(prefix='fwd-local-',dir=self.root/'staging') as work:
+                local_prepared,local_unresolved=self._prepare_local_forwards(r,m,group,Path(work))
         key=(r.rule_id,*m.key)
+        total_count=group.total_count or (len(group.links)+len(group.local_refs)+len(group.unresolved))
         with self.db:
             self.db.execute('BEGIN IMMEDIATE')
             old=self.db.execute('SELECT seq,state,reason FROM items WHERE rule_id=? AND account=? AND chat=? AND shard=? AND local_id=?',key).fetchone()
-            if old!=(m.sort_seq,'pending',FORWARD_PENDING):return False
+            if not old or old[0]!=m.sort_seq or old[1]!='pending' or old[2] not in (FORWARD_PENDING,FORWARD_NOT_DOWNLOADED):return False
             init(self.db)
             versions={}
             for source,ref in group.links:
@@ -561,48 +642,125 @@ class RecoveryCollector(FullMediaCollector):
                         local_id=source.local_id,seq=source.sort_seq,original_name=result.original_name,
                         source_kind=ref.kind,peer=True,server_id=str(ref.server_id),sent=ref.sent,md5=ref.md5))
                     continue
-                if (source.account,source.chat)!=(r.account,r.chat) or source.key==m.key:return False
+                if (source.account,source.chat)!=(r.account,r.chat) or source.key==m.key:
+                    if has_local:
+                        local_unresolved.append((ref,FORWARD_PENDING))
+                        continue
+                    return False
                 row=self.db.execute("""SELECT i.digest,b.path,b.size,v.body,i.quality FROM items i
                     JOIN blobs b USING(rule_id,digest)
                     JOIN r4d_source_versions v USING(rule_id,account,chat,shard,local_id,digest,quality)
                     WHERE i.rule_id=? AND i.account=? AND i.chat=? AND i.shard=? AND i.local_id=?
                     AND i.seq=? AND i.state='archived'""",
                     (r.rule_id,*source.key,source.sort_seq)).fetchone()
-                if not row:return False
+                if not row:
+                    if has_local:
+                        local_unresolved.append((ref,FORWARD_PENDING))
+                        continue
+                    return False
                 h,path,size,body,quality=row
                 info=json.loads(body)
                 name=info.get('original_name' if ref.kind=='file' else 'upstream_name')
-                if (size,info.get('create_time'))!=(ref.size,ref.sent):return False
+                if (size,info.get('create_time'))!=(ref.size,ref.sent):
+                    if has_local:
+                        local_unresolved.append((ref,FORWARD_PENDING))
+                        continue
+                    return False
                 if ref.kind=='file':
-                    if quality!='attachment_message_md5_size' or ref.name!=name:return False
+                    if quality!='attachment_message_md5_size' or ref.name!=name:
+                        if has_local:
+                            local_unresolved.append((ref,FORWARD_PENDING))
+                            continue
+                        return False
                 elif (ref.kind!=source.kind or source.kind not in r.kinds or not name or
                       quality not in {'image':(IMAGE_EXACT,IMAGE_QUALITIES['original']),
-                                      'video':(VIDEO_HD,VIDEO_RAW)}[ref.kind]):return False
+                                      'video':(VIDEO_HD,VIDEO_RAW)}[ref.kind]):
+                    if has_local:
+                        local_unresolved.append((ref,FORWARD_PENDING))
+                        continue
+                    return False
                 if h not in versions:
                     sha=hashlib.sha256()
                     md5=hashlib.md5(usedforsecurity=False)
                     try:src=self.blob_source((path,size),h)
-                    except (CoreError,OSError):return False
+                    except (CoreError,OSError):
+                        if has_local:
+                            local_unresolved.append((ref,FORWARD_PENDING))
+                            continue
+                        return False
                     with src.open('rb') as stream:
                         while chunk:=stream.read(1024*1024):
                             sha.update(chunk)
                             md5.update(chunk)
-                    if sha.hexdigest()!=h:return False
+                    if sha.hexdigest()!=h:
+                        if has_local:
+                            local_unresolved.append((ref,FORWARD_PENDING))
+                            continue
+                        return False
                     versions[h]=(md5.hexdigest(),dict(asdict(m),original_name=name,size=size,
                         obtained=now(),provenance='forward_reference',forward_entries=[]))
                 actual,record=versions[h]
-                if actual!=ref.md5:return False
+                if actual!=ref.md5:
+                    if has_local:
+                        local_unresolved.append((ref,FORWARD_PENDING))
+                        continue
+                    return False
                 record['forward_entries'].append(dict(position=ref.position,shard=source.shard,
                     local_id=source.local_id,seq=source.sort_seq,original_name=name,source_kind=ref.kind))
-            for h,(_,record) in versions.items():
-                record['forward_count']=len(group.links)
-                self.db.execute('INSERT INTO r4d_source_versions VALUES(?,?,?,?,?,?,?,?)',
-                                (*key,h,FORWARDED_GROUP,json.dumps(record,ensure_ascii=False)))
-            self._item(r,m,'linked',quality=FORWARDED_GROUP)
+            for ref in group.local_refs:
+                item=local_prepared.get((ref.kind,ref.size,ref.md5))
+                if not item:continue
+                result,path,meta,_=item
+                h=result.sha256
+                self.db.execute('INSERT OR IGNORE INTO blobs VALUES(?,?,?,?)',(r.rule_id,h,path,result.size_bytes))
+                blob=self.db.execute('SELECT path,size FROM blobs WHERE rule_id=? AND digest=?',(r.rule_id,h)).fetchone()
+                self._check_blob(blob,h)
+                _,record=versions.setdefault(h,(ref.md5,dict(asdict(m),forward_entries=[],obtained=now())))
+                if 'provenance' not in record:
+                    record.update(provenance='forward_local_record',media_kind=ref.kind,media_quality=result.quality,
+                                  size=result.size_bytes,metadata=meta,
+                                  original_name=result.original_name if ref.kind=='file' else None,
+                                  upstream_name=result.original_name)
+                record['forward_entries'].append(dict(position=list(ref.position),local_record=True,
+                    source_kind=ref.kind,original_name=result.original_name,
+                    sent=ref.sent or m.create_time,size=ref.size,md5=ref.md5))
+            resolved_entries=sum(len(rec['forward_entries']) for _,rec in versions.values())
+            if not has_local:
+                for h,(_,record) in versions.items():
+                    record['forward_count']=len(group.links)
+                    self.db.execute('INSERT INTO r4d_source_versions VALUES(?,?,?,?,?,?,?,?)',
+                                    (*key,h,FORWARDED_GROUP,json.dumps(record,ensure_ascii=False)))
+                self._item(r,m,'linked',quality=FORWARDED_GROUP)
+            elif not local_unresolved and not peer_failed and resolved_entries==total_count and versions:
+                self.db.execute('DELETE FROM r4d_source_versions WHERE rule_id=? AND account=? AND chat=? AND shard=? AND local_id=? AND quality=?',
+                                (*key,FORWARDED_GROUP))
+                for h,(_,record) in versions.items():
+                    record['forward_count']=total_count
+                    self.db.execute('INSERT INTO r4d_source_versions VALUES(?,?,?,?,?,?,?,?)',
+                                    (*key,h,FORWARDED_GROUP,json.dumps(record,ensure_ascii=False)))
+                self._item(r,m,'linked',quality=FORWARDED_GROUP)
+            else:
+                reasons_list=[why for _,why in local_unresolved] or [FORWARD_PENDING]
+                reason=(FORWARD_NOT_DOWNLOADED if FORWARD_NOT_DOWNLOADED in reasons_list
+                        else ('QUALITY_POLICY' if all(x=='QUALITY_POLICY' for x in reasons_list) else reasons_list[0]))
+                if versions:
+                    self.db.execute('DELETE FROM r4d_source_versions WHERE rule_id=? AND account=? AND chat=? AND shard=? AND local_id=? AND quality=?',
+                                    (*key,FORWARDED_GROUP))
+                    for h,(_,record) in versions.items():
+                        record['forward_count']=total_count
+                        record['forward_partial']=True
+                        record['forward_resolved']=resolved_entries
+                        record['forward_unresolved']=len(local_unresolved)
+                        self.db.execute('INSERT INTO r4d_source_versions VALUES(?,?,?,?,?,?,?,?)',
+                                        (*key,h,FORWARDED_GROUP,json.dumps(record,ensure_ascii=False)))
+                self._item(r,m,'pending',reason)
+                return ('partial' if versions else 'pending',reason,resolved_entries,bool(local_prepared))
         for source,ref in group.links:
             if (source.account,source.chat)!=(r.account,r.chat):
                 try:self.peer_checkpoint(r,m,source,ref).unlink(missing_ok=True)
                 except OSError:pass
+        if has_local:
+            return ('linked',None,resolved_entries,any(x[3] for x in local_prepared.values()))
         return True
 
     def already_archived(self,r,m):
@@ -861,15 +1019,25 @@ def execute_scan(collector,rule,adapter,page,extract,*,retry=True,upgrade=True,v
     if status!='CANCELLED':
         for m,group in groups.values():
             if stop.is_set():status='CANCELLED';break
-            try:linked=collector.finish_forward(rule,m,group)
-            except OSError:linked=False
-            if linked:
-                linked_entries+=len(group.links)
-                counts['duplicate']+=1
+            try:outcome=collector.finish_forward(rule,m,group)
+            except OSError:outcome=False
+            if outcome is True or (isinstance(outcome,tuple) and outcome[0]=='linked'):
+                n_entries=len(group.links) if outcome is True else outcome[2]
+                had_new=False if outcome is True else bool(outcome[3])
+                linked_entries+=n_entries
+                counts['archived' if had_new else 'duplicate']+=1
                 counts['pending']-=1
                 reasons[FORWARD_PENDING]-=1
                 if not counts['pending']:del counts['pending']
                 if not reasons[FORWARD_PENDING]:del reasons[FORWARD_PENDING]
+            elif isinstance(outcome,tuple) and outcome[0] in ('partial','pending'):
+                _,new_reason,resolved_n,_=outcome
+                if resolved_n:linked_entries+=resolved_n
+                if new_reason and new_reason!=FORWARD_PENDING:
+                    reasons[FORWARD_PENDING]-=1
+                    if not reasons[FORWARD_PENDING]:del reasons[FORWARD_PENDING]
+                    reasons[new_reason]+=1
+                if schedule:schedule.mark(m,'pending',transient=bool(group.fetch) or new_reason==FORWARD_NOT_DOWNLOADED)
             elif schedule:schedule.mark(m,'pending',transient=bool(group.fetch))
     if event:event('collection',processed=done,total=len(messages),counts=dict(counts))
     upgrade_reasons=Counter();upgrades=Counter();r=Rule(rule.rule_id,rule.account,rule.chat,rule.enabled,rule.kinds,rule.image_policy,rule.by_sender)

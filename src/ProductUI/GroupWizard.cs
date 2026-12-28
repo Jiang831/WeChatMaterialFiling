@@ -207,6 +207,7 @@ internal sealed class GroupWizard : Form
         Section("收集范围");
         Row("素材类型",string.Join("  /  ",kinds.Select(k=>k switch{"image"=>"图片","video"=>"视频","file"=>"文件",_=>"未知"})));
         Row("日期范围",dates);
+        Row("自动排除","纯文字、语音、表情、链接、小程序、视频号卡片、群接龙、纯文本公告等；同群相同内容按首次收录自动去重");
         bool picture=kinds.Contains("image"),video=kinds.Contains("video");
         if(picture||video){
             Section("命名与品质");

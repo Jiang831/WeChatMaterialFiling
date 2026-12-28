@@ -20,7 +20,10 @@ IMAGE_EXACT='image_original_message_verified'
 SOURCE_FILE={'image':'image_source_file_verified','video':'video_source_file_hd_verified'}
 PEER_IMAGE='image_peer_original_verified'
 PEER_VIDEO='video_peer_raw_hd_verified'
-VIDEO_QUALITIES={'video_cache_decoded',VIDEO_RAW,VIDEO_HD,PEER_VIDEO,SOURCE_FILE['video']}
+FORWARD_LOCAL_IMAGE='image_forward_record_verified'
+FORWARD_LOCAL_VIDEO='video_forward_record_verified'
+FORWARD_LOCAL_FILE='file_forward_record_verified'
+VIDEO_QUALITIES={'video_cache_decoded',VIDEO_RAW,VIDEO_HD,PEER_VIDEO,SOURCE_FILE['video'],FORWARD_LOCAL_VIDEO}
 
 
 def media_allowed(quality,kind,policy,kinds):
@@ -29,7 +32,7 @@ def media_allowed(quality,kind,policy,kinds):
     if quality=='manual_video':return kind=='video' and policy.video!='confirmed_high_only'
     if quality in SOURCE_FILE.values():return 'file' in kinds and quality==SOURCE_FILE.get(kind)
     if kind=='image':
-        if quality==PEER_IMAGE:return policy.image!='original_only'
+        if quality in (PEER_IMAGE,FORWARD_LOCAL_IMAGE):return policy.image!='original_only'
         return quality==IMAGE_EXACT or (quality in IMAGE_QUALITIES.values() and
             (policy.image=='all' or policy.image=='local_high' and quality!=IMAGE_QUALITIES['thumb']))
     return kind=='video' and quality in VIDEO_QUALITIES and (quality in (VIDEO_HD,PEER_VIDEO) or policy.video!='confirmed_high_only')
@@ -37,9 +40,10 @@ def media_allowed(quality,kind,policy,kinds):
 FORWARDED_FILE='attachment_forward_reference_verified'
 FORWARDED_GROUP='attachment_forward_links_verified'
 FORWARD_PENDING='MERGED_FILE_SOURCE_UNCONFIRMED'
+FORWARD_NOT_DOWNLOADED='MERGED_MEDIA_NOT_DOWNLOADED'
 VIDEO_EXPIRED='VIDEO_EXPIRED_OR_DELETED'
 RAW_EXPIRED='VIDEO_ORIGINAL_EXPIRED'
-EXTRA_REASONS={VIDEO_EXPIRED,RAW_EXPIRED,'VIDEO_EMPTY_PLACEHOLDER','MEDIA_DECODE_FAILED','MEDIA_VALIDATOR_UNAVAILABLE','MEDIA_TYPE_MISMATCH','MEDIA_SIZE_LIMIT','IMAGE_ORIGINAL_UNCONFIRMED','VIDEO_HIGH_QUALITY_UNCONFIRMED','MERGED_RECORD_UNCONFIRMED','MERGED_FILE_SOURCE_UNCONFIRMED'}
+EXTRA_REASONS={VIDEO_EXPIRED,RAW_EXPIRED,'VIDEO_EMPTY_PLACEHOLDER','MEDIA_DECODE_FAILED','MEDIA_VALIDATOR_UNAVAILABLE','MEDIA_TYPE_MISMATCH','MEDIA_SIZE_LIMIT','IMAGE_ORIGINAL_UNCONFIRMED','VIDEO_HIGH_QUALITY_UNCONFIRMED','MERGED_RECORD_UNCONFIRMED','MERGED_FILE_SOURCE_UNCONFIRMED',FORWARD_NOT_DOWNLOADED}
 # Known top-level app message subtypes; unknown or contradictory stays pending.
 NONFILE_TYPES={3,4,5,7,8,33,36,57}
 STRUCTURED_CARDS={50:'finder_profile',51:'finder_post',53:'solitaire',63:'finder_live',87:'text_notice'}
@@ -230,15 +234,20 @@ class ForwardFile:
 
 def forward_media(item,kind,position):
     # These fields describe the forwarded rendition, not the original tier.
-    def scalar(tag):
+    # Require either message-origin reference IDs or cryptographic (datasize + fullmd5).
+    def optional_scalar(tag):
         nodes=item.findall(tag)
-        if len(nodes)!=1 or len(nodes[0]):raise ValueError()
-        return nodes[0].text or ''
-    size,sent,server=map(scalar,('datasize','srcMsgCreateTime','fromnewmsgid'))
-    if not all(re.fullmatch('[1-9][0-9]{0,19}',v) for v in (size,sent,server)):raise ValueError()
-    md5=scalar('fullmd5').lower() if item.findall('fullmd5') else ''
+        if len(nodes)>1 or (nodes and len(nodes[0])):raise ValueError()
+        return (nodes[0].text or '').strip() if nodes else ''
+    size=optional_scalar('datasize')
+    if not re.fullmatch('[1-9][0-9]{0,19}',size):raise ValueError()
+    sent,server=optional_scalar('srcMsgCreateTime'),optional_scalar('fromnewmsgid')
+    if sent and not re.fullmatch('[1-9][0-9]{0,19}',sent):raise ValueError()
+    if server and not re.fullmatch('[1-9][0-9]{0,19}',server):raise ValueError()
+    md5=optional_scalar('fullmd5').lower()
     if md5 and (not re.fullmatch('[a-f0-9]{32}',md5) or md5=='0'*32):raise ValueError()
-    return ForwardFile('',int(size),int(sent),int(server),md5,position,kind)
+    if not ((sent and server) or md5):raise ValueError()
+    return ForwardFile('',int(size),int(sent) if sent else 0,int(server) if server else 0,md5,position,kind)
 
 
 def forward_file(item):
@@ -249,13 +258,17 @@ def forward_file(item):
     name=single('datatitle')
     size,sent,source=map(single,('datasize','srcMsgCreateTime','fromnewmsgid'))
     if not name or name!=name.strip() or re.search(r'[\\/:\x00-\x1f]',name):raise ValueError()
-    if not all(re.fullmatch('[1-9][0-9]{0,19}',v) for v in (size,sent,source)):raise ValueError()
+    if not re.fullmatch('[1-9][0-9]{0,19}',size):raise ValueError()
+    if sent and not re.fullmatch('[1-9][0-9]{0,19}',sent):raise ValueError()
+    if source and not re.fullmatch('[1-9][0-9]{0,19}',source):raise ValueError()
     for field in ('datafmt','fileext'):
         ext=single(field)
         if ext and '.'+ext.lstrip('.').lower()!=Path(name).suffix.lower():raise ValueError()
     hashes={v.lower() for v in map(single,('fullmd5','md5')) if v}
     if len(hashes)>1 or any(not re.fullmatch('[0-9a-f]{32}',v) for v in hashes):raise ValueError()
-    return ForwardFile(name,int(size),int(sent),int(source),next(iter(hashes),''))
+    md5=next(iter(hashes),'')
+    if not ((sent and source) or (md5 and md5!='0'*32)):raise ValueError()
+    return ForwardFile(name,int(size),int(sent) if sent else 0,int(source) if source else 0,md5)
 
 
 def record_files(app):
@@ -426,7 +439,7 @@ def declared_file_info(adapter,row):
 def reference_source(adapter,m,ref,sources):
     """Resolve only within the current rule's planned messages, never by filename."""
     unavailable=None
-    if sources is None or not m.create_time or ref.sent>m.create_time:return unavailable
+    if sources is None or not m.create_time or not ref.sent or not ref.server_id or ref.sent>m.create_time:return unavailable
     if ref.kind in ('image','video'):
         # Phone capture and server delivery can differ by a few seconds.
         # Never infer a source from capture time or forwarded bytes alone.
@@ -472,7 +485,278 @@ def reference_source(adapter,m,ref,sources):
 class ForwardLinks:
     links: tuple
     fetch: object=None
+    local_refs: tuple=()
+    local_fetch: object=None
+    unresolved: tuple=()
+    total_count: int=0
     status='forward_references'
+
+
+def _protobuf_fields(data):
+    """Minimal read-only wire parser for WeChat packed_info protobuf blobs."""
+    if not isinstance(data,(bytes,bytearray)) or not data or len(data)>65536:return ()
+    out=[]
+    i,n=0,len(data)
+    while i<n:
+        shift=key=0
+        while i<n:
+            b=data[i];i+=1;key|=(b&0x7f)<<shift
+            if not (b&0x80):break
+            shift+=7
+            if shift>63:return ()
+        else:return ()
+        fnum,wtype=key>>3,key&7
+        if fnum<=0:return ()
+        if wtype==0:
+            shift=val=0
+            while i<n:
+                b=data[i];i+=1;val|=(b&0x7f)<<shift
+                if not (b&0x80):break
+                shift+=7
+                if shift>63:return ()
+            else:return ()
+            out.append((fnum,0,val))
+        elif wtype==2:
+            shift=length=0
+            while i<n:
+                b=data[i];i+=1;length|=(b&0x7f)<<shift
+                if not (b&0x80):break
+                shift+=7
+                if shift>63:return ()
+            else:return ()
+            if length<0 or i+length>n:return ()
+            out.append((fnum,2,bytes(data[i:i+length])))
+            i+=length
+        elif wtype==5:
+            if i+4>n:return ()
+            out.append((fnum,5,bytes(data[i:i+4])));i+=4
+        elif wtype==1:
+            if i+8>n:return ()
+            out.append((fnum,1,bytes(data[i:i+8])));i+=8
+        else:return ()
+    return tuple(out)
+
+
+def packed_rec_ids(packed):
+    """Extract safe Rec/<hex-id> folder names from WeChat 4.x packed_info protobuf."""
+    found=[]
+    for fnum,wtype,val in _protobuf_fields(packed):
+        if wtype!=2:continue
+        if fnum==9:
+            for _,sw,sv in _protobuf_fields(val):
+                if sw==2 and re.fullmatch(rb'[0-9a-fA-F]{8,64}',sv):
+                    token=sv.decode('ascii')
+                    if token not in found:found.append(token)
+        elif re.fullmatch(rb'[0-9a-fA-F]{16}',val):
+            token=val.decode('ascii')
+            if token not in found:found.append(token)
+    return tuple(found)
+
+
+def _month_candidates(ts):
+    from datetime import datetime,timezone,timedelta
+    if type(ts) is not int or ts<=0:return ()
+    try:dt=datetime.fromtimestamp(ts,timezone(timedelta(hours=8)))
+    except (ValueError,OverflowError,OSError):return ()
+    y,m=dt.year,dt.month
+    prev=(y-1,12) if m==1 else (y,m-1)
+    nxt=(y+1,1) if m==12 else (y,m+1)
+    return (f'{y:04d}-{m:02d}',f'{prev[0]:04d}-{prev[1]:02d}',f'{nxt[0]:04d}-{nxt[1]:02d}')
+
+
+def find_forward_rec_dir(account_dir,account,chat,create_time,packed):
+    """Locate this message's local WeChat Rec/<id> folder within this exact chat."""
+    from target_publish import checked
+    if not account_dir or not chat or not create_time:return None
+    try:
+        base=checked(Path(account_dir))
+        if not base.is_dir() or base.name!=account:return None
+        rec_ids=packed_rec_ids(packed)
+        if not rec_ids:return None
+        chat_md5=hashlib.md5(chat.encode('utf-8'),usedforsecurity=False).hexdigest()
+        attach=base/'msg'/'attach'/chat_md5
+        if not attach.is_dir():return None
+        for month in _month_candidates(create_time):
+            for rec_id in rec_ids:
+                cand=checked(attach/month/'Rec'/rec_id)
+                if cand.is_dir():return cand
+    except (CoreError,OSError,ValueError,TypeError):
+        return None
+    return None
+
+
+def _file_md5_matches(path,expected_size,expected_md5):
+    try:
+        st=path.stat()
+        if st.st_size!=expected_size:return False
+        with path.open('rb') as stream:
+            return hashlib.file_digest(stream,lambda:hashlib.md5(usedforsecurity=False)).hexdigest()==expected_md5
+    except OSError:
+        return False
+
+
+def _copy_verified_forward_file(src,dst,expected_size,expected_md5):
+    sha=hashlib.sha256()
+    md5=hashlib.md5(usedforsecurity=False)
+    total=0
+    with src.open('rb') as inp,dst.open('xb') as out:
+        while chunk:=inp.read(1024*1024):
+            sha.update(chunk);md5.update(chunk);out.write(chunk);total+=len(chunk)
+        out.flush();os.fsync(out.fileno())
+    if total!=expected_size or md5.hexdigest()!=expected_md5:
+        dst.unlink(missing_ok=True)
+        return None
+    return sha.hexdigest()
+
+
+def extract_local_forward_media(adapter,m,row,ref,stage,policy,*,ffmpeg=None,ffprobe=None,rec_dir=None,rec_cache=None):
+    """Extract and cryptographically verify one media item from local Rec/ or msg/file/.
+
+    Never guesses by filename or thumbnail alone: requires exact (datasize, fullmd5)
+    match plus strict image/video decoding before accepting any payload.
+    """
+    from types import SimpleNamespace
+    from target_publish import checked
+    from offline_v2_image import MAX_DAT_BYTES,decrypt_v2_bytes_matching
+    if (type(ref.size) is not int or ref.size<=0 or not isinstance(ref.md5,str)
+            or not re.fullmatch('[0-9a-f]{32}',ref.md5) or ref.md5=='0'*32):
+        return None,FORWARD_PENDING
+    account_dir=getattr(adapter.db,'account_dir',None)
+    if not account_dir:return None,FORWARD_PENDING
+    try:
+        base=checked(Path(account_dir))
+        if not base.is_dir() or base.name!=m.account:return None,FORWARD_PENDING
+    except (CoreError,OSError):
+        return None,FORWARD_PENDING
+    if rec_cache is None:rec_cache={}
+    if rec_dir is None and 'rec_dir' not in rec_cache:
+        rec_cache['rec_dir']=find_forward_rec_dir(account_dir,m.account,m.chat,m.create_time,row.get('packed_info'))
+    rdir=rec_dir if rec_dir is not None else rec_cache.get('rec_dir')
+    pos_label='_'.join(str(x) for x in ref.position) or '0'
+
+    def rec_files():
+        if 'files' not in rec_cache:
+            listed=[]
+            if rdir and rdir.is_dir():
+                for p in sorted(rdir.rglob('*')):
+                    try:
+                        if not p.is_file():continue
+                        checked(p)
+                        name=p.name.lower()
+                        if name.endswith('_t') or name.endswith('_t.dat'):continue
+                        listed.append((p,p.stat().st_size))
+                    except (CoreError,OSError):continue
+            rec_cache['files']=listed
+        return rec_cache['files']
+
+    if ref.kind=='image':
+        if ref.size>128*1024*1024:return None,'MEDIA_SIZE_LIMIT'
+        if not rdir or not rdir.is_dir():return None,FORWARD_NOT_DOWNLOADED
+        candidates=[]
+        seen_paths=set()
+        if len(ref.position)==1 and ref.position[0]>=1:
+            idx0=ref.position[0]-1
+            for name in (str(idx0),f'{idx0}.dat'):
+                try:
+                    direct=checked(rdir/'Img'/name)
+                    if direct.is_file():
+                        candidates.append(direct);seen_paths.add(direct)
+                except (CoreError,OSError):pass
+        lo,hi=max(1,ref.size-32),ref.size+128
+        for p,sz in rec_files():
+            if p not in seen_paths and lo<=sz<=hi:
+                candidates.append(p);seen_paths.add(p)
+        reader=adapter.media if getattr(adapter.media,'db',None) is not None else SimpleNamespace(db=adapter.db,_wmf_v2_key=getattr(adapter.media,'_wmf_v2_key',None))
+        for cand in candidates:
+            try:
+                sz=cand.stat().st_size
+                if sz<=0 or sz>MAX_DAT_BYTES:continue
+                raw=cand.read_bytes()
+                matched=decrypt_v2_bytes_matching(reader,raw,ref.size,ref.md5)
+            except (OSError,ValueError,RuntimeError):
+                continue
+            if matched is None:continue
+            if hasattr(reader,'_wmf_v2_key') and adapter.media is not None and reader is not adapter.media:
+                try:adapter.media._wmf_v2_key=reader._wmf_v2_key
+                except Exception:pass
+            plain,kind=matched
+            sub=Path(tempfile.mkdtemp(prefix='fwd-img-',dir=stage))
+            raw_path=sub/f'item.{kind}'
+            with raw_path.open('xb') as fp:fp.write(plain)
+            if kind=='wxgf':
+                final,err=save_wxgf_still(raw_path,adapter.media,ffmpeg)
+                if err:return None,err
+                ext,err=image_check(final)
+                if err:return None,err
+            else:
+                ext,err=image_check(raw_path)
+                if err:return None,err
+                final=raw_path
+            if policy.image=='original_only':return None,'QUALITY_POLICY'
+            return Result('local_media_verified',FORWARD_LOCAL_IMAGE,str(final),digest(final),
+                          final.stat().st_size,original_name=f'图片_{m.local_id}_{pos_label}{ext}'),None
+        return None,FORWARD_NOT_DOWNLOADED
+
+    if ref.kind=='video':
+        if ref.size>2*1024**3:return None,'MEDIA_SIZE_LIMIT'
+        candidates=[]
+        seen_paths=set()
+        for p,sz in rec_files():
+            if sz==ref.size and p not in seen_paths:
+                candidates.append(p);seen_paths.add(p)
+        for month in _month_candidates(m.create_time):
+            vdir=base/'msg'/'video'/month
+            if vdir.is_dir():
+                try:
+                    for p in sorted(vdir.iterdir()):
+                        if p.is_file() and p.suffix.lower()=='.mp4':
+                            checked(p)
+                            if p.stat().st_size==ref.size and p not in seen_paths:
+                                candidates.append(p);seen_paths.add(p)
+                except (CoreError,OSError):pass
+        for cand in candidates:
+            if not _file_md5_matches(cand,ref.size,ref.md5):continue
+            sub=Path(tempfile.mkdtemp(prefix='fwd-vid-',dir=stage))
+            target=sub/'video.mp4'
+            h=_copy_verified_forward_file(cand,target,ref.size,ref.md5)
+            if not h:continue
+            info,err=video_check(target,ffmpeg,ffprobe)
+            if err:return None,err
+            if policy.video=='confirmed_high_only':return None,'QUALITY_POLICY'
+            return Result('local_media_verified',FORWARD_LOCAL_VIDEO,str(target),h,ref.size,
+                          original_name=f'视频_{m.local_id}_{pos_label}_{info["display_width"]}x{info["display_height"]}.mp4'),None
+        return None,FORWARD_NOT_DOWNLOADED
+
+    if ref.kind=='file':
+        if not ref.name:return None,FORWARD_PENDING
+        stem,ext=os.path.splitext(ref.name)
+        family=re.compile(r'%s(?:\([1-9][0-9]*\))?%s'%(re.escape(stem),re.escape(ext)),re.I)
+        candidates=[]
+        seen_paths=set()
+        for p,sz in rec_files():
+            if sz==ref.size and p not in seen_paths and (p.name.casefold()==ref.name.casefold() or family.fullmatch(p.name) or p.parent.name in ('F','File')):
+                candidates.append(p);seen_paths.add(p)
+        fdir=base/'msg'/'file'
+        if fdir.is_dir():
+            for p in sorted(fdir.rglob('*')):
+                try:
+                    if not p.is_file() or not family.fullmatch(p.name):continue
+                    checked(p)
+                    if p.stat().st_size==ref.size and p not in seen_paths:
+                        candidates.append(p);seen_paths.add(p)
+                except (CoreError,OSError):continue
+        for cand in candidates:
+            if not _file_md5_matches(cand,ref.size,ref.md5):continue
+            sub=Path(tempfile.mkdtemp(prefix='fwd-file-',dir=stage))
+            safe_ext=ext.lower() if re.fullmatch(r'\.[a-zA-Z0-9]{1,10}',ext) else '.bin'
+            target=sub/f'item{safe_ext}'
+            h=_copy_verified_forward_file(cand,target,ref.size,ref.md5)
+            if not h:continue
+            return Result('message_metadata_verified',FORWARD_LOCAL_FILE,str(target),h,ref.size,
+                          original_name=ref.name),None
+        return None,FORWARD_NOT_DOWNLOADED
+
+    return None,FORWARD_PENDING
 
 
 def expanded_records(adapter,m,refs,sources):
@@ -513,31 +797,57 @@ def expanded_records(adapter,m,refs,sources):
     return walk(m,refs,0)
 
 
-def referenced_file(adapter,m,refs,sources,stage):
+def referenced_file(adapter,m,refs,sources,stage,*,row=None,policy=None,ffmpeg=None,ffprobe=None):
     unavailable=pending(FORWARD_PENDING)
     if any(r.kind=='record' for r in refs):
         refs=expanded_records(adapter,m,refs,sources)
         if not refs:return unavailable
     matches={}
     links=[]
+    link_rows={}
+    local_refs=[]
+    unresolved=[]
+    has_local_store=bool(row is not None and getattr(adapter.db,'account_dir',None))
     for ref in refs:
         # Nested copies may have different preview checksums and sizes.
         # Resolve the original once per server identity, type and time window.
-        key=((ref.kind,ref.server_id,ref.sent) if ref.kind in ('image','video')
-             else replace(ref,position=()))
-        if key not in matches:matches[key]=reference_source(adapter,m,ref,sources)
-        if not matches[key]:return unavailable
-        source,row,md5=matches[key]
-        if ref.kind in ('image','video'):
-            size,digest=md5
-            links.append((source,replace(ref,size=size,md5=digest,sent=source.create_time)))
-        else:links.append((source,replace(ref,md5=md5)))
-    if len(links)>1 or len(ref.position)>1 or ref.kind!='file':
-        return ForwardLinks(tuple(links),getattr(getattr(sources,'source',None),'fetch',None))
-    result=attachment(adapter,source,stage,observed_row=row)
-    if result.status!='message_metadata_verified':return result
-    if result.original_name!=ref.name or result.size_bytes!=ref.size:return unavailable
-    return replace(result,quality=FORWARDED_FILE)
+        found=None
+        if ref.sent and ref.server_id:
+            key=((ref.kind,ref.server_id,ref.sent) if ref.kind in ('image','video')
+                 else replace(ref,position=()))
+            if key not in matches:matches[key]=reference_source(adapter,m,ref,sources)
+            found=matches[key]
+        if found:
+            source,src_row,md5=found
+            if ref.kind in ('image','video'):
+                size,md5_hex=md5
+                resolved_ref=replace(ref,size=size,md5=md5_hex,sent=source.create_time)
+            else:resolved_ref=replace(ref,md5=md5)
+            links.append((source,resolved_ref))
+            link_rows[len(links)-1]=src_row
+            continue
+        if (has_local_store and ref.size>0 and isinstance(ref.md5,str)
+                and re.fullmatch('[0-9a-f]{32}',ref.md5) and ref.md5!='0'*32):
+            local_refs.append(ref)
+        else:
+            unresolved.append((ref,FORWARD_PENDING))
+    if not local_refs:
+        if unresolved:return unavailable
+        if len(links)==1 and len(links[0][1].position)==1 and links[0][1].kind=='file':
+            source,ref=links[0]
+            result=attachment(adapter,source,stage,observed_row=link_rows[0])
+            if result.status!='message_metadata_verified':return result
+            if result.original_name!=ref.name or result.size_bytes!=ref.size:return unavailable
+            return replace(result,quality=FORWARDED_FILE)
+        return ForwardLinks(tuple(links),getattr(getattr(sources,'source',None),'fetch',None),total_count=len(links))
+    active_policy=policy if policy is not None else MediaPolicy()
+    rec_cache={}
+    def local_fetch(item_ref,work_dir):
+        return extract_local_forward_media(adapter,m,row,item_ref,work_dir,active_policy,
+                                           ffmpeg=ffmpeg,ffprobe=ffprobe,rec_cache=rec_cache)
+    return ForwardLinks(tuple(links),getattr(getattr(sources,'source',None),'fetch',None),
+                        local_refs=tuple(local_refs),local_fetch=local_fetch,
+                        unresolved=tuple(unresolved),total_count=len(refs))
 
 
 def app_kind(adapter,row):
@@ -970,7 +1280,7 @@ def extract_media(adapter,m,stage,policy,*,ffmpeg=None,ffprobe=None,metrics=None
             kind=ev['classification']
             if attachment_observer:attachment_observer(row.get('local_type'),ev)
             if kind=='forward_file':
-                result=referenced_file(adapter,m,ref,forward_sources,stage)
+                result=referenced_file(adapter,m,ref,forward_sources,stage,row=row,policy=policy,ffmpeg=ffmpeg,ffprobe=ffprobe)
                 if isinstance(result,ForwardLinks):
                     event('forward_group_identified')
                     return result
@@ -1204,7 +1514,7 @@ class FullMediaCollector(ConfiguredCollector):
     def _accepted(self,result):
         return super()._accepted(result) or isinstance(result,Result) and result.status=='local_media_verified'
     def _quality_allowed(self,r,kind,result):
-        if kind=='file': return result.status=='message_metadata_verified' and bool(result.original_name) and (result.quality==FORWARDED_FILE or super()._quality_allowed(r,kind,result))
+        if kind=='file': return result.status=='message_metadata_verified' and bool(result.original_name) and (result.quality in (FORWARDED_FILE,FORWARD_LOCAL_FILE) or super()._quality_allowed(r,kind,result))
         if result.status!='local_media_verified' or not result.original_name: return False
         return media_allowed(result.quality,kind,self.policy,r.kinds)
     def _pending_reason(self,result):

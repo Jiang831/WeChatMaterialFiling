@@ -342,3 +342,21 @@ class MaterialNavigationTests(unittest.TestCase):
         self.assertNotIn("summary.Text=ObservedDone",render)
         for rel in ("src/product_service.py","src/closure_cli.py","src/product_bridge.py","src/r4d_archive.py","src/foundation.py","src/runtime_manager.py","src/product_dependencies.py"):
             self.assertIn("CREATE_NO_WINDOW",(root/rel).read_text(encoding="utf-8"),rel)
+
+    def test_merged_forward_local_media_ui_labels_and_selection(self):
+        root=Path(__file__).resolve().parents[1]
+        ui=(root/"src/ProductUI/Program.cs").read_text(encoding="utf-8")
+        editor=(root/"src/ProductUI/RuleLayoutEditor.cs").read_text(encoding="utf-8")
+        wizard=(root/"src/ProductUI/GroupWizard.cs").read_text(encoding="utf-8")
+        for token in (
+            '"image_forward_record_verified"=>',
+            '"video_forward_record_verified"=>',
+            '"file_forward_record_verified"=>',
+            '"MERGED_MEDIA_NOT_DOWNLOADED"=>',
+            'is ("archived" or "linked")',
+            'B(entry?["local_record"])',
+            '收录范围与自动排除',
+        ):
+            self.assertIn(token,ui)
+        self.assertIn('纯文字、语音、表情、链接、小程序、视频号卡片、群接龙、纯文本公告',editor)
+        self.assertIn('Row("自动排除"',wizard)

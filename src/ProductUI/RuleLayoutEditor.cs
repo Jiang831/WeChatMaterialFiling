@@ -228,6 +228,7 @@ internal sealed class RuleLayoutEditor : Form
             var kindsRow=new FlowLayoutPanel{WrapContents=false};
             kindsRow.Controls.AddRange(new Control[]{pic,movie,file});
             Row("收集范围",kindsRow);
+            Note("仅收录所选类型（含合并转发内的图片、视频、文件），同群相同内容按首次收录自动去重；纯文字、语音、表情、链接、小程序、视频号卡片、群接龙、纯文本公告及纯文字合并转发会自动跳过或排除。");
             if(!existing)Note("已预设推荐规则：不限日期、严格品质优先、删掉的素材不重复下载。选好保存根目录后即可直接点「下一步」。");
         }
         void AdvancedScopeFields(){
@@ -247,6 +248,7 @@ internal sealed class RuleLayoutEditor : Form
                 Note("严格原图要求与消息源摘要相符。仅确认高清要求已核验的微信原视频或源文件，画面短边至少 1080 像素。证据不足时留在待办。");
                 Note("同时勾选文件时，优先共用范围内与消息源摘要匹配的同群文件。微信 WXGF 普通图片解码后保存为 PNG，体积可能更大。");
                 Note("原图档优先、原视频优先会选择可核验的最高品质，只有普通版时保存普通版。已有文件可在素材的更多维护操作中检查品质升级。");
+                Note("同群内字节完全一致的重复发送或转发只保留首次收录的文件，跨不同群独立保存。未达到所选品质或本地尚未下载的素材留在待办，不会静默降级。");
             }
             Note("三类模式下，图片和视频进入媒体类，常见压缩包及安装包进入程序类，其他附件进入文档类。只影响后续保存。");
         });

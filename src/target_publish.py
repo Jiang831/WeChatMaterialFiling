@@ -6,7 +6,8 @@ from pathlib import Path, PurePosixPath
 import os, re, shutil, tempfile, sqlite3, hashlib
 from collection_core import CoreError, digest
 from configured_pilot import rule_fingerprint
-from full_media import FORWARDED_FILE, MediaPolicy, IMAGE_QUALITIES, VIDEO_QUALITIES, effective_policy, SOURCE_FILE, IMAGE_EXACT, PEER_IMAGE, media_allowed
+from full_media import (FORWARDED_FILE, FORWARD_LOCAL_IMAGE, FORWARD_LOCAL_FILE, MediaPolicy,
+                        IMAGE_QUALITIES, VIDEO_QUALITIES, effective_policy, SOURCE_FILE, IMAGE_EXACT, PEER_IMAGE, media_allowed)
 from filesystem_probe import probe
 
 MARKER='.wmf-configured-pilot'
@@ -29,7 +30,7 @@ def relative_blob(value,rule_id):
     return Path(*p.parts[1:])
 
 def allowed(quality,policy,kinds):
-    if quality in ('attachment_message_md5_size',FORWARDED_FILE): return 'file' in kinds
+    if quality in ('attachment_message_md5_size',FORWARDED_FILE,FORWARD_LOCAL_FILE): return 'file' in kinds
     return media_allowed(quality,'video' if quality in VIDEO_QUALITIES or quality=='manual_video' else 'image',policy,kinds)
 
 def verify(p,h,size):
@@ -98,13 +99,16 @@ def publish(root,pilot,rule,*,destination=None,approved=False,progress=None,ledg
                     except (ValueError,TypeError,AttributeError):continue
                     if dt and (not rule.start_date or dt.date().isoformat()>=rule.start_date) and (not rule.end_date or dt.date().isoformat()<=rule.end_date):date_eligible.add(h)
         if ledger and 'file' in rule.kinds and con.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='r4d_source_versions'").fetchone():
-            from full_media import FORWARDED_GROUP
+            from full_media import FORWARDED_GROUP, FORWARD_NOT_DOWNLOADED
             from r4d_archive import sent_time
             import json
             for h,path,size,body in con.execute("""SELECT DISTINCT v.digest,b.path,b.size,v.body
-                FROM items i JOIN r4d_source_versions v USING(rule_id,account,chat,shard,local_id,quality)
+                FROM items i JOIN r4d_source_versions v USING(rule_id,account,chat,shard,local_id)
                 JOIN blobs b ON b.rule_id=v.rule_id AND b.digest=v.digest
-                WHERE i.rule_id=? AND i.state='linked' AND i.quality=?""",(rule.rule_id,FORWARDED_GROUP)):
+                WHERE i.rule_id=? AND v.quality=? AND (
+                    (i.state='linked' AND i.quality=v.quality)
+                    OR (i.state='pending' AND i.reason=?)
+                )""",(rule.rule_id,FORWARDED_GROUP,FORWARD_NOT_DOWNLOADED)):
                 source=json.loads(body)
                 if not source.get('media_quality'):continue
                 if date_eligible is not None:
@@ -125,7 +129,7 @@ def publish(root,pilot,rule,*,destination=None,approved=False,progress=None,ledg
             if not ledger or h not in originals:raise CoreError('BLOB_KIND_MISMATCH')
             # The independently archived file owns publication and exact repair.
             continue
-        expected='图片' if quality in (IMAGE_EXACT,PEER_IMAGE,'manual_image') or quality in IMAGE_QUALITIES.values() else '视频' if quality in VIDEO_QUALITIES or quality=='manual_video' else '文件'
+        expected='图片' if quality in (IMAGE_EXACT,PEER_IMAGE,FORWARD_LOCAL_IMAGE,'manual_image') or quality in IMAGE_QUALITIES.values() else '视频' if quality in VIDEO_QUALITIES or quality=='manual_video' else '文件'
         if destrel.parts[1]!=expected: raise CoreError('BLOB_KIND_MISMATCH')
         jobs[h]=(pilot/Path(rel).parts[0]/destrel,target/destrel,size)
     if not jobs:return {'status':'NO_ELIGIBLE_FILES','counts':dict(counts)}

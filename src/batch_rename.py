@@ -39,14 +39,17 @@ def _jobs(c,r):
     sql="""WITH active AS (
         SELECT digest FROM items WHERE rule_id=? AND state='archived'
         UNION SELECT v.digest FROM items i JOIN r4d_source_versions v
-        USING(rule_id,account,chat,shard,local_id,quality) WHERE i.rule_id=? AND i.state='linked')
+        USING(rule_id,account,chat,shard,local_id) WHERE i.rule_id=? AND (
+            (i.state='linked' AND i.quality=v.quality)
+            OR (i.state='pending' AND i.reason='MERGED_MEDIA_NOT_DOWNLOADED' AND v.quality='attachment_forward_links_verified')
+        ))
         SELECT p.digest,p.path,p.size FROM r4d_publications p JOIN active a ON a.digest=p.digest
         WHERE p.rule_id=? AND p.state='saved' ORDER BY p.path,p.digest"""
     for h,path,size in c.execute(sql,(r.rule_id,)*3):
         job=dict(rule=r.rule_id,group=r.display_name,digest=h,old=path,size=size,new='',state='ready')
         source=c.execute("""SELECT body FROM r4d_source_versions WHERE rule_id=? AND digest=?
             ORDER BY CASE json_extract(body,'$.provenance') WHEN 'source_file_reference' THEN 3
-            WHEN 'peer_media' THEN 2 WHEN 'forward_reference' THEN 2 WHEN 'legacy_backfill' THEN 1 ELSE 0 END,account,chat,shard,local_id,quality LIMIT 1""",(r.rule_id,h)).fetchone()
+            WHEN 'peer_media' THEN 2 WHEN 'forward_reference' THEN 2 WHEN 'forward_local_record' THEN 2 WHEN 'legacy_backfill' THEN 1 ELSE 0 END,account,chat,shard,local_id,quality LIMIT 1""",(r.rule_id,h)).fetchone()
         if not source:job['state']='unknown_source_metadata'
         else:
             body=json.loads(source[0])

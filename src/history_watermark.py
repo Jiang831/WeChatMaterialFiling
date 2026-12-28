@@ -12,8 +12,8 @@ from adapter import Message, Page
 from collection_core import CoreError
 from collection_plan import plan
 from configured_pilot import rule_fingerprint
-from full_media import (FORWARDED_FILE, FORWARDED_GROUP, MediaPolicy, effective_policy, media_allowed,
-                        IMAGE_EXACT, IMAGE_QUALITIES, VIDEO_HD, VIDEO_RAW)
+from full_media import (FORWARDED_FILE, FORWARDED_GROUP, FORWARD_LOCAL_IMAGE, FORWARD_LOCAL_VIDEO, FORWARD_LOCAL_FILE,
+                        MediaPolicy, effective_policy, media_allowed, IMAGE_EXACT, IMAGE_QUALITIES, VIDEO_HD, VIDEO_RAW)
 from history_checkpoint import decode, fingerprint, token
 from r4d_archive import ZONE
 
@@ -102,6 +102,16 @@ def audit_receipts(db, rule, page, policy, cancelled=None):
                     target=selected_keys.get((link.get('shard'),link.get('local_id')))
                     allowed={'file':('attachment_message_md5_size',),
                              'image':(IMAGE_EXACT,IMAGE_QUALITIES['original']),'video':(VIDEO_HD,VIDEO_RAW)}
+                    if link.get('local_record') is True:
+                        q=source.get('media_quality')
+                        local_map={'image':FORWARD_LOCAL_IMAGE,'video':FORWARD_LOCAL_VIDEO,'file':FORWARD_LOCAL_FILE}
+                        require(kind in local_map and source.get('media_kind')==kind
+                                and source.get('provenance')=='forward_local_record'
+                                and q==local_map[kind]
+                                and (('file' in rule.kinds) if kind=='file' else media_allowed(q,kind,policy,rule.kinds))
+                                and re.fullmatch('[0-9a-f]{32}',str(link.get('md5')))
+                                and type(link.get('size')) is int and link['size']>0)
+                        continue
                     if link.get('peer') is True:
                         q=source.get('media_quality')
                         require(kind in ('image','video') and source.get('media_kind')==kind

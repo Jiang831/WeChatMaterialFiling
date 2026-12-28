@@ -275,6 +275,7 @@ def decrypt_v2_bytes(
     xor_key: Optional[int] = None,
     *,
     aes_dec: Optional[Callable[[bytes, bytes], bytes]] = None,
+    strip_footer: bool = True,
 ) -> Optional[Tuple[bytes, str, int]]:
     """Decrypt and structurally validate a V2 .dat buffer.
 
@@ -330,10 +331,11 @@ def decrypt_v2_bytes(
         xk = (xor_key & 0xFF) if xor_key is not None else 0
         tail = b""
 
-    out = strip_container_footer(pt + mid + tail, kind)
-    if not validate_decrypted_structure(out, kind):
+    raw_plain = pt + mid + tail
+    trimmed = strip_container_footer(raw_plain, kind)
+    if not validate_decrypted_structure(trimmed, kind):
         return None
-    return out, kind, xk
+    return (trimmed if strip_footer else raw_plain), kind, xk
 
 
 def discover_kvcomm_codes(db=None, *, extra_dirs: Tuple[Path, ...] = ()) -> list[int]:
@@ -504,6 +506,7 @@ def resolve_and_decrypt_v2(
     explicit_aes: Optional[str | bytes] = None,
     explicit_xor: Optional[int] = None,
     extra_kvcomm_dirs: Tuple[Path, ...] = (),
+    strip_footer: bool = True,
 ) -> Optional[Tuple[bytes, str]]:
     """Decrypt a V2 .dat buffer using explicit -> cache -> db seed -> kvcomm."""
     db = getattr(reader, "db", None)
@@ -511,7 +514,7 @@ def resolve_and_decrypt_v2(
     aes_dec = get_aes_ecb_decryptor()
 
     def try_pair(ak: str | bytes, xk: Optional[int], persist: bool = False) -> Optional[Tuple[bytes, str]]:
-        res = decrypt_v2_bytes(data, ak, xk, aes_dec=aes_dec)
+        res = decrypt_v2_bytes(data, ak, xk, aes_dec=aes_dec, strip_footer=strip_footer)
         if res is None:
             return None
         out, kind, resolved_xor = res
@@ -582,6 +585,59 @@ def resolve_and_decrypt_v2(
                 if hit is not None:
                     return hit
 
+    return None
+
+
+def decrypt_v2_bytes_matching(
+    reader,
+    data: bytes,
+    expected_size: int,
+    expected_md5: str,
+    *,
+    extra_kvcomm_dirs: Tuple[Path, ...] = (),
+) -> Optional[Tuple[bytes, str]]:
+    """Decrypt a V2 or plain buffer and accept only exact (size, md5) match.
+
+    Some WeChat images carry a 24-byte trailing footer included in the message's
+    declared ``datasize``/``fullmd5``, while others append an external V2 footer.
+    Checking both the unstripped and footer-trimmed buffers against the exact
+    cryptographic (size, md5) resolves the ambiguity with zero false positives.
+    """
+    if (
+        type(expected_size) is not int
+        or expected_size <= 0
+        or not isinstance(expected_md5, str)
+        or not re.fullmatch(r"[0-9a-f]{32}", expected_md5)
+        or expected_md5 == "0" * 32
+    ):
+        return None
+    if len(data) >= 31 and data[:6] == V2_MAGIC:
+        res = resolve_and_decrypt_v2(
+            reader, data, strip_footer=False, extra_kvcomm_dirs=extra_kvcomm_dirs
+        )
+        if res is None:
+            return None
+        raw_plain, kind = res
+        if (
+            len(raw_plain) == expected_size
+            and hashlib.md5(raw_plain, usedforsecurity=False).hexdigest() == expected_md5
+        ):
+            return raw_plain, kind
+        trimmed = strip_container_footer(raw_plain, kind)
+        if (
+            trimmed is not raw_plain
+            and len(trimmed) == expected_size
+            and hashlib.md5(trimmed, usedforsecurity=False).hexdigest() == expected_md5
+        ):
+            return trimmed, kind
+        return None
+    if (
+        len(data) == expected_size
+        and hashlib.md5(data, usedforsecurity=False).hexdigest() == expected_md5
+    ):
+        kind = identify_magic(data[:16])
+        if kind is not None and validate_decrypted_structure(strip_container_footer(data, kind), kind):
+            return data, kind
     return None
 
 

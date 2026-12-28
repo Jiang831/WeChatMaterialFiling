@@ -437,6 +437,43 @@ class OfflineV2ImageTests(unittest.TestCase):
         self.assertEqual(inferred[0], jpg)
         self.assertEqual(inferred[2], xor_key)
 
+    def test_decrypt_v2_strip_footer_false_and_exact_md5_matching(self):
+        cfg = 24681357
+        aes_key, xor_key = v2.derive_image_keys(cfg, "acct_demo")
+        jpg = _make_jpeg_with_segment(0xE1, b"Exif\x00\x00MM\x00*" + b"\x00" * 300)
+        trailer = bytes.fromhex("353dd90b00000000ce926abbcc390007227d292135545223")
+        self.assertEqual(len(trailer), 24)
+        jpg_with_trailer = jpg + trailer
+        dat = _make_v2_dat(jpg_with_trailer, aes_key, xor_key, aes_size=128, xor_size=64)
+
+        stripped = v2.decrypt_v2_bytes(dat, aes_key, xor_key, strip_footer=True)
+        unstripped = v2.decrypt_v2_bytes(dat, aes_key, xor_key, strip_footer=False)
+        self.assertIsNotNone(stripped)
+        self.assertIsNotNone(unstripped)
+        self.assertEqual(stripped[0], jpg)
+        self.assertEqual(unstripped[0], jpg_with_trailer)
+
+        db = self._make_db(cfg_dword=cfg)
+        reader = _FakeDownloader(db)
+        md5_full = hashlib.md5(jpg_with_trailer).hexdigest()
+        md5_trimmed = hashlib.md5(jpg).hexdigest()
+
+        # Matches unstripped when XML datasize/fullmd5 includes the 24B trailer.
+        hit_full = v2.decrypt_v2_bytes_matching(reader, dat, len(jpg_with_trailer), md5_full)
+        self.assertEqual(hit_full, (jpg_with_trailer, "jpg"))
+        # Matches stripped when XML datasize/fullmd5 excludes external V2 container footer.
+        hit_trimmed = v2.decrypt_v2_bytes_matching(reader, dat, len(jpg), md5_trimmed)
+        self.assertEqual(hit_trimmed, (jpg, "jpg"))
+        # Rejects wrong size, wrong md5, and zero md5.
+        self.assertIsNone(v2.decrypt_v2_bytes_matching(reader, dat, len(jpg_with_trailer) - 1, md5_full))
+        self.assertIsNone(v2.decrypt_v2_bytes_matching(reader, dat, len(jpg_with_trailer), "a" * 32))
+        self.assertIsNone(v2.decrypt_v2_bytes_matching(reader, dat, len(jpg_with_trailer), "0" * 32))
+        # Plain unencrypted image also verifies exact (size, md5).
+        self.assertEqual(
+            v2.decrypt_v2_bytes_matching(reader, jpg_with_trailer, len(jpg_with_trailer), md5_full),
+            (jpg_with_trailer, "jpg"),
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -1750,3 +1750,339 @@ class ContinuousImageTests(unittest.TestCase):
             self.assertIsNone(recent_image_rank(None,m,rows+[rows[-1]],(214,160)))
             rows[3]['type']='文本'
             self.assertIsNone(recent_image_rank(None,m,rows,(214,160)))
+
+
+class LocalForwardRecordTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.base = Path(self.tmp.name)
+        self.runtime = self.base / 'runtime'
+        self.pilot = self.runtime / 'work' / 'configured-pilot'
+        self.target = self.base / 'delivery'
+        self.target.mkdir(parents=True)
+        self.acct = 'acct_fwd_demo'
+        self.chat = 'room_fwd@chatroom'
+        self.acct_dir = self.base / 'xwechat' / self.acct
+        self.acct_dir.mkdir(parents=True)
+        self.cfg_dword = 31415926
+        from offline_v2_image import derive_image_keys
+        self.aes_key, self.xor_key = derive_image_keys(self.cfg_dword, self.acct)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    @staticmethod
+    def _pb_varint(v):
+        out = bytearray()
+        while True:
+            b = v & 0x7F
+            v >>= 7
+            if v:
+                out.append(b | 0x80)
+            else:
+                out.append(b)
+                return bytes(out)
+
+    @classmethod
+    def _packed_info(cls, rec_id: str) -> bytes:
+        inner = b'\x0a' + cls._pb_varint(len(rec_id)) + rec_id.encode('ascii')
+        return (
+            b'\x08' + cls._pb_varint(2217)
+            + b'\x10' + cls._pb_varint(2)
+            + b'\x4a' + cls._pb_varint(len(inner)) + inner
+            + b'\x58' + cls._pb_varint(0)
+        )
+
+    def _make_jpeg(self, color, *, trailer=b''):
+        import io
+        from PIL import Image
+        buf = io.BytesIO()
+        Image.new('RGB', (48, 36), color).save(buf, format='JPEG', quality=92)
+        return buf.getvalue() + trailer
+
+    def _make_v2(self, plain: bytes) -> bytes:
+        import test_offline_v2_image as v2t
+        return v2t._make_v2_dat(plain, self.aes_key, self.xor_key, aes_size=min(len(plain), 64), xor_size=min(max(0, len(plain) - 64), 32))
+
+    def _make_env(self, rows, *, image_policy='local_high', kinds=('image', 'video', 'file')):
+        from adapter import Adapter
+        from rule_store import GroupRule, RuleStore
+        from scan_recovery import RecoveryCollector
+        RuleStore(self.runtime)
+        db = SimpleNamespace(
+            account=self.acct,
+            wxid=self.acct,
+            account_dir=str(self.acct_dir),
+            workdir=str(self.base / 'work'),
+            cfg_dword=self.cfg_dword,
+            get_message_row=lambda chat, lid, **kw: rows.get(lid),
+            _friendly_content=lambda v, _label: v.decode('utf-8') if isinstance(v, bytes) else v,
+        )
+        media = SimpleNamespace(db=db, _file_info=lambda row: None)
+        adapter = Adapter(self.acct, db, media)
+        rule = GroupRule(
+            'fwdrule1', self.acct, self.chat, '月子中心测试', str(self.target),
+            kinds=kinds, image_policy=image_policy,
+            layout={'group_folder': True, 'folder_name': '', 'by_type': False, 'date_layout': 'none',
+                    'by_sender': False, 'image_template': '{素材日期}_{群聊}_{素材时间}',
+                    'video_template': '{素材日期}_{群聊}_{素材时间}', 'prefix': '',
+                    'time_policy': 'auto', 'missing_policy': 'ignore', 'legacy_layout': False},
+            quality_override={'image': image_policy, 'video': 'prefer_high'},
+        )
+        collector = RecoveryCollector(self.pilot, rule, 'wxid-fwd')
+        collector.r4d_ledger = True
+        return adapter, rule, collector
+
+    def test_packed_rec_ids_and_full_local_rec_images_publish_audit_and_recollect(self):
+        from full_media import (packed_rec_ids, FORWARDED_GROUP, FORWARD_LOCAL_IMAGE)
+        from scan_cli import forward_index
+        from scan_recovery import execute_scan
+        from target_publish import publish
+        from r4d_archive import list_records, preview_reorg
+        from r4d_maintenance import recollect_exact
+        from history_watermark import audit_receipts
+
+        rec_id = '0d747267507bd90d'
+        packed = self._packed_info(rec_id)
+        self.assertEqual(packed_rec_ids(packed), (rec_id,))
+        self.assertEqual(packed_rec_ids(b'\xff\xff\xff'), ())
+
+        trailer = bytes.fromhex('353dd90b00000000ce926abbcc390007227d292135545223')
+        img0 = self._make_jpeg((220, 40, 40))
+        img1 = self._make_jpeg((40, 180, 60), trailer=trailer)  # 24-byte trailer included in fullmd5/datasize
+        img3 = self._make_jpeg((50, 90, 230), trailer=trailer)  # no fromnewmsgid (lid=99 pattern)
+
+        # Create Rec/<rec_id>/Img/0, 1, 3 and thumbs
+        ts = 1798427450  # 2026-12-28 11:10:50 +08:00
+        chat_md5 = hashlib.md5(self.chat.encode()).hexdigest()
+        img_dir = self.acct_dir / 'msg' / 'attach' / chat_md5 / '2026-12' / 'Rec' / rec_id / 'Img'
+        img_dir.mkdir(parents=True)
+        (img_dir / '0').write_bytes(self._make_v2(img0))
+        (img_dir / '0_t').write_bytes(self._make_v2(self._make_jpeg((1, 2, 3))))
+        (img_dir / '1').write_bytes(self._make_v2(img1))
+        (img_dir / '3').write_bytes(self._make_v2(img3))
+
+        def item_xml(data, *, with_svr=True, svr=1001):
+            h = hashlib.md5(data).hexdigest()
+            extra = f'<srcMsgCreateTime>{ts - 600}</srcMsgCreateTime><fromnewmsgid>{svr}</fromnewmsgid>' if with_svr else f'<srcMsgCreateTime>{ts - 600}</srcMsgCreateTime>'
+            return f'<dataitem datatype="2"><datasize>{len(data)}</datasize><fullmd5>{h}</fullmd5><datafmt>jpg</datafmt>{extra}</dataitem>'
+
+        entries = (
+            item_xml(img0, svr=5001)
+            + item_xml(img1, svr=5002)
+            + '<dataitem datatype="1"><datadesc>评估照片说明</datadesc></dataitem>'
+            + item_xml(img3, with_svr=False)
+        )
+        xml = (
+            '<msg><appmsg><type>19</type><recorditem><![CDATA[<recordinfo>'
+            f'<datalist count="4">{entries}</datalist></recordinfo>]]></recorditem></appmsg></msg>'
+        )
+        parent = Message(self.acct, self.chat, 'message_0.db', 1596, 1596, 'file_candidate', 'nurse', ts)
+        rows = {
+            1596: {
+                'shard': 'message_0.db', 'local_id': 1596, 'sort_seq': 1596,
+                'local_type': (19 << 32) | 49, 'create_time': ts, 'server_id': 998877,
+                'sender_username': 'nurse', 'content': xml, 'packed_info': packed,
+            }
+        }
+        adapter, rule, collector = self._make_env(rows)
+        try:
+            page = Page((parent,), 'SHORT_PAGE')
+            sources = forward_index(rule, page)
+            read = lambda m, st, **kw: extract_media(adapter, m, st, collector.policy, forward_sources=sources, **kw)
+            res = execute_scan(collector, rule, adapter, page, read, upgrade=False)
+            self.assertEqual(res['status'], 'COMPLETE_OBSERVED')
+            self.assertEqual(res['pending_reasons'], {})
+            self.assertEqual(res['linked_forward_entries'], 3)
+            self.assertEqual(res['state']['files'], 3)
+            self.assertEqual(collector.db.execute('SELECT state, quality FROM items WHERE local_id=1596').fetchone(), ('linked', FORWARDED_GROUP))
+
+            # Publish to delivery directory
+            pub = publish(self.runtime, self.pilot, rule, destination=self.target, approved=True, ledger=True)
+            self.assertEqual(pub['status'], 'PUBLISHED_OBSERVED_ARCHIVES')
+            self.assertEqual(pub['counts'].get('published'), 3)
+            saved_files = sorted(p for p in self.target.rglob('*.jpg') if p.is_file())
+            self.assertEqual(len(saved_files), 3)
+            self.assertEqual({p.read_bytes() for p in saved_files}, {img0, img1, img3})
+
+            # list_records expands all 3 as kind='image' with FORWARD_LOCAL_IMAGE quality
+            recs = list_records(self.pilot, rule, kind_filter='image', publication_filter='materials')
+            self.assertEqual(recs['total'], 3)
+            self.assertTrue(all(r['kind'] == 'image' and r['quality'] == FORWARD_LOCAL_IMAGE and r['publication_state'] == 'saved' for r in recs['rows']))
+            self.assertEqual(list_records(self.pilot, rule, publication_filter='pending')['total'], 0)
+
+            # History watermark receipt audit passes cleanly
+            collector.db.execute('BEGIN')
+            count_v, _ = audit_receipts(collector.db, rule, page, collector.policy)
+            collector.db.rollback()
+            self.assertEqual(count_v, 1)
+
+            # Reorg treats them as image (uses image_template, not file)
+            plan = preview_reorg(self.pilot / 'configured.db', rule, self.target, [recs['rows'][0]['digest']])
+            self.assertEqual(plan['jobs'][0]['state'], 'unchanged')
+
+            # Idempotent rerun produces 0 new files and already_archived=1
+            res2 = execute_scan(collector, rule, adapter, page, read, upgrade=False)
+            self.assertEqual(res2['counts'], {'already_archived': 1})
+            pub2 = publish(self.runtime, self.pilot, rule, destination=self.target, approved=True, ledger=True)
+            self.assertEqual(pub2['counts'], {'history_skipped': 3})
+
+            # Exact recollection recovers deleted target file directly from Rec/
+            victim = recs['rows'][0]
+            Path(victim['path']).unlink()
+            blob_row = collector.db.execute('SELECT path FROM blobs WHERE rule_id=? AND digest=?', (rule.rule_id, victim['digest'])).fetchone()
+            (self.pilot / blob_row[0]).unlink()
+            rec_out = recollect_exact(self.runtime, self.pilot, rule, {'digest': victim['digest'], 'approved': True}, read)
+            self.assertEqual(rec_out['state'], 'recollected_exact')
+            self.assertTrue(Path(victim['path']).is_file())
+        finally:
+            collector.close()
+
+    def test_local_forward_partial_download_publishes_available_then_completes_on_retry(self):
+        from full_media import FORWARD_NOT_DOWNLOADED, FORWARDED_GROUP
+        from scan_cli import forward_index
+        from scan_recovery import execute_scan
+        from target_publish import publish
+        from r4d_archive import list_records
+        from history_watermark import audit_receipts
+
+        rec_id = '18248a0d5c89e1a3'
+        packed = self._packed_info(rec_id)
+        img0 = self._make_jpeg((10, 20, 30))
+        img1 = self._make_jpeg((40, 50, 60))
+        img2 = self._make_jpeg((70, 80, 90))
+        ts = 1795943492  # 2026-11
+        chat_md5 = hashlib.md5(self.chat.encode()).hexdigest()
+        img_dir = self.acct_dir / 'msg' / 'attach' / chat_md5 / '2026-11' / 'Rec' / rec_id / 'Img'
+        img_dir.mkdir(parents=True)
+        (img_dir / '0').write_bytes(self._make_v2(img0))
+        (img_dir / '1').write_bytes(self._make_v2(img1))
+        # img2 not downloaded yet — only thumbnail exists
+        (img_dir / '2_t').write_bytes(self._make_v2(self._make_jpeg((5, 5, 5))))
+
+        entries = ''.join(
+            f'<dataitem datatype="2"><datasize>{len(d)}</datasize><fullmd5>{hashlib.md5(d).hexdigest()}</fullmd5>'
+            f'<srcMsgCreateTime>{ts - 100}</srcMsgCreateTime><fromnewmsgid>{7000 + i}</fromnewmsgid></dataitem>'
+            for i, d in enumerate((img0, img1, img2))
+        )
+        xml = f'<msg><appmsg><type>19</type><recorditem><![CDATA[<recordinfo><datalist count="3">{entries}</datalist></recordinfo>]]></recorditem></appmsg></msg>'
+        parent = Message(self.acct, self.chat, 'message_0.db', 166, 166, 'file_candidate', 'nurse', ts)
+        rows = {
+            166: {
+                'shard': 'message_0.db', 'local_id': 166, 'sort_seq': 166,
+                'local_type': (19 << 32) | 49, 'create_time': ts, 'server_id': 776655,
+                'sender_username': 'nurse', 'content': xml, 'packed_info': packed,
+            }
+        }
+        adapter, rule, collector = self._make_env(rows)
+        try:
+            page = Page((parent,), 'SHORT_PAGE')
+            sources = forward_index(rule, page)
+            read = lambda m, st, **kw: extract_media(adapter, m, st, collector.policy, forward_sources=sources, **kw)
+
+            # First run: 2/3 available -> 2 archived & published, parent stays pending with FORWARD_NOT_DOWNLOADED
+            r1 = execute_scan(collector, rule, adapter, page, read, upgrade=False)
+            self.assertEqual(r1['status'], 'PARTIAL')
+            self.assertEqual(r1['pending_reasons'], {FORWARD_NOT_DOWNLOADED: 1})
+            self.assertEqual(r1['linked_forward_entries'], 2)
+            pub1 = publish(self.runtime, self.pilot, rule, destination=self.target, approved=True, ledger=True)
+            self.assertEqual(pub1['counts'].get('published'), 2)
+            self.assertEqual({p.read_bytes() for p in self.target.rglob('*.jpg')}, {img0, img1})
+            self.assertEqual(list_records(self.pilot, rule, publication_filter='pending')['total'], 1)
+            self.assertEqual(list_records(self.pilot, rule, publication_filter='saved')['total'], 2)
+
+            # Now user loads image #2 in WeChat -> retry completes cleanly with zero duplicates
+            (img_dir / '2').write_bytes(self._make_v2(img2))
+            r2 = execute_scan(collector, rule, adapter, page, read, upgrade=False)
+            self.assertEqual(r2['status'], 'COMPLETE_OBSERVED')
+            self.assertEqual(r2['pending_reasons'], {})
+            self.assertEqual(collector.db.execute('SELECT state, quality FROM items WHERE local_id=166').fetchone(), ('linked', FORWARDED_GROUP))
+            pub2 = publish(self.runtime, self.pilot, rule, destination=self.target, approved=True, ledger=True)
+            self.assertEqual(pub2['counts'], {'history_skipped': 2, 'published': 1})
+            self.assertEqual({p.read_bytes() for p in self.target.rglob('*.jpg')}, {img0, img1, img2})
+            self.assertEqual(list_records(self.pilot, rule, publication_filter='pending')['total'], 0)
+            self.assertEqual(list_records(self.pilot, rule, publication_filter='saved')['total'], 3)
+            collector.db.execute('BEGIN')
+            audit_receipts(collector.db, rule, page, collector.policy)
+            collector.db.rollback()
+        finally:
+            collector.close()
+
+    def test_local_forward_strict_policy_missing_rec_and_local_file(self):
+        from full_media import FORWARD_NOT_DOWNLOADED, FORWARD_LOCAL_FILE, FORWARDED_GROUP
+        from scan_cli import forward_index
+        from scan_recovery import execute_scan
+        from target_publish import publish
+
+        rec_id = 'ff8be15c61c416f6'
+        packed = self._packed_info(rec_id)
+        img0 = self._make_jpeg((120, 130, 140))
+        ts = 1795915773
+        chat_md5 = hashlib.md5(self.chat.encode()).hexdigest()
+        img_dir = self.acct_dir / 'msg' / 'attach' / chat_md5 / '2026-11' / 'Rec' / rec_id / 'Img'
+        img_dir.mkdir(parents=True)
+        (img_dir / '0').write_bytes(self._make_v2(img0))
+
+        xml = (
+            '<msg><appmsg><type>19</type><recorditem><![CDATA[<recordinfo><datalist count="1">'
+            f'<dataitem datatype="2"><datasize>{len(img0)}</datasize><fullmd5>{hashlib.md5(img0).hexdigest()}</fullmd5></dataitem>'
+            '</datalist></recordinfo>]]></recorditem></appmsg></msg>'
+        )
+        parent = Message(self.acct, self.chat, 'message_0.db', 99, 99, 'file_candidate', 'nurse', ts)
+        rows = {
+            99: {
+                'shard': 'message_0.db', 'local_id': 99, 'sort_seq': 99,
+                'local_type': (19 << 32) | 49, 'create_time': ts, 'server_id': 112233,
+                'sender_username': 'nurse', 'content': xml, 'packed_info': packed,
+            }
+        }
+        # Strict original_only refuses unverified forward copy with QUALITY_POLICY.
+        adapter, rule, collector = self._make_env(rows, image_policy='original_only')
+        try:
+            page = Page((parent,), 'SHORT_PAGE')
+            read = lambda m, st, **kw: extract_media(adapter, m, st, collector.policy, forward_sources=forward_index(rule, page), **kw)
+            res = execute_scan(collector, rule, adapter, page, read, upgrade=False)
+            self.assertEqual(res['pending_reasons'], {'QUALITY_POLICY': 1})
+            self.assertEqual(res['state']['files'], 0)
+        finally:
+            collector.close()
+
+        # Tampered file on disk (wrong md5) is never accepted -> FORWARD_NOT_DOWNLOADED.
+        (img_dir / '0').write_bytes(self._make_v2(self._make_jpeg((1, 1, 1))))
+        shutil.rmtree(self.pilot)
+        adapter2, rule2, collector2 = self._make_env(rows, image_policy='local_high')
+        try:
+            page = Page((parent,), 'SHORT_PAGE')
+            read = lambda m, st, **kw: extract_media(adapter2, m, st, collector2.policy, forward_sources=forward_index(rule2, page), **kw)
+            res = execute_scan(collector2, rule2, adapter2, page, read, upgrade=False)
+            self.assertEqual(res['pending_reasons'], {FORWARD_NOT_DOWNLOADED: 1})
+            self.assertEqual(res['state']['files'], 0)
+        finally:
+            collector2.close()
+
+        # Forwarded datatype=8 file in msg/file/ without fromnewmsgid verifies by (datasize, fullmd5).
+        payload = b'%PDF-1.4\nhello forwarded pdf\n%%EOF\n'
+        fdir = self.acct_dir / 'msg' / 'file' / '2026-11'
+        fdir.mkdir(parents=True)
+        (fdir / '评估报告.pdf').write_bytes(payload)
+        fxml = (
+            '<msg><appmsg><type>19</type><recorditem><![CDATA[<recordinfo><datalist count="1">'
+            f'<dataitem datatype="8"><datatitle>评估报告.pdf</datatitle><datafmt>pdf</datafmt>'
+            f'<datasize>{len(payload)}</datasize><fullmd5>{hashlib.md5(payload).hexdigest()}</fullmd5></dataitem>'
+            '</datalist></recordinfo>]]></recorditem></appmsg></msg>'
+        )
+        rows[99]['content'] = fxml
+        shutil.rmtree(self.pilot)
+        adapter3, rule3, collector3 = self._make_env(rows, image_policy='local_high')
+        try:
+            page = Page((parent,), 'SHORT_PAGE')
+            read = lambda m, st, **kw: extract_media(adapter3, m, st, collector3.policy, forward_sources=forward_index(rule3, page), **kw)
+            res = execute_scan(collector3, rule3, adapter3, page, read, upgrade=False)
+            self.assertEqual(res['status'], 'COMPLETE_OBSERVED')
+            self.assertEqual(collector3.db.execute('SELECT state, quality FROM items WHERE local_id=99').fetchone(), ('linked', FORWARDED_GROUP))
+            pub = publish(self.runtime, self.pilot, rule3, destination=self.target, approved=True, ledger=True)
+            self.assertEqual(pub['counts'].get('published'), 1)
+            pdf = next(self.target.rglob('评估报告.pdf'))
+            self.assertEqual(pdf.read_bytes(), payload)
+        finally:
+            collector3.close()

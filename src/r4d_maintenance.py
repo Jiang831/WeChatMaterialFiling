@@ -180,7 +180,20 @@ def recollect_exact(root,pilot,rule,q,extract,*,image_extract=None):
                 if pair not in ((PEER_IMAGE,IMAGE_QUALITIES['original']),(PEER_VIDEO,VIDEO_HD)):continue
                 m,quality=peer,pair[1]
             with tempfile.TemporaryDirectory(prefix='recollect-',dir=pilot/'staging') as work:
-                if m.kind=='image' and image_extract:
+                if record.get('provenance')=='forward_local_record':
+                    from full_media import ForwardLinks
+                    expected_quality=record.get('media_quality')
+                    want_md5s={e.get('md5') for e in record.get('forward_entries',[]) if isinstance(e,dict) and e.get('md5')}
+                    group=extract(m,Path(work))
+                    result=None
+                    if isinstance(group,ForwardLinks) and group.local_fetch:
+                        for ref in group.local_refs:
+                            if want_md5s and ref.md5 not in want_md5s:continue
+                            item_res,_=group.local_fetch(ref,Path(work))
+                            if (isinstance(item_res,Result) and item_res.sha256==h and item_res.size_bytes==size
+                                    and item_res.quality==expected_quality and item_res.path):
+                                result=item_res;quality=expected_quality;break
+                elif m.kind=='image' and image_extract:
                     result=image_extract(m,Path(work),image_tier=quality)
                 elif m.kind=='video':
                     result=extract(m,Path(work),video_tier=quality)
