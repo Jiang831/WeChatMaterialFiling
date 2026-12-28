@@ -10,7 +10,7 @@ import zipfile
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 HOME = r'C:\Jzh.software\WeChatMaterialFiling'
-DEFAULT_VERSION = '2.0.15'
+DEFAULT_VERSION = '2.0.16'
 digest = lambda data: hashlib.sha256(data).hexdigest()
 
 

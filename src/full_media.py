@@ -41,6 +41,7 @@ FORWARDED_FILE='attachment_forward_reference_verified'
 FORWARDED_GROUP='attachment_forward_links_verified'
 FORWARD_PENDING='MERGED_FILE_SOURCE_UNCONFIRMED'
 FORWARD_NOT_DOWNLOADED='MERGED_MEDIA_NOT_DOWNLOADED'
+INCREMENTAL_LOCAL_PROBE_REASONS=('MEDIA_NOT_AVAILABLE',FORWARD_PENDING,FORWARD_NOT_DOWNLOADED,'MERGED_RECORD_UNCONFIRMED')
 VIDEO_EXPIRED='VIDEO_EXPIRED_OR_DELETED'
 RAW_EXPIRED='VIDEO_ORIGINAL_EXPIRED'
 EXTRA_REASONS={VIDEO_EXPIRED,RAW_EXPIRED,'VIDEO_EMPTY_PLACEHOLDER','MEDIA_DECODE_FAILED','MEDIA_VALIDATOR_UNAVAILABLE','MEDIA_TYPE_MISMATCH','MEDIA_SIZE_LIMIT','IMAGE_ORIGINAL_UNCONFIRMED','VIDEO_HIGH_QUALITY_UNCONFIRMED','MERGED_RECORD_UNCONFIRMED','MERGED_FILE_SOURCE_UNCONFIRMED',FORWARD_NOT_DOWNLOADED}
@@ -1171,6 +1172,161 @@ def imported_video_available(adapter,m):
                 with path.open('rb') as f:
                     if b'ftyp' in f.read(128):return True
     except (AdapterError,CoreError,OSError,ValueError,TypeError,OverflowError,AttributeError):
+        pass
+    return False
+
+
+def local_pending_available(adapter,db,rule,m,policy,reason):
+    """Pure local disk probe for silent incremental recovery. Never touches UI or decrypts."""
+    from target_publish import checked
+    from datetime import datetime,timezone,timedelta
+    if reason not in INCREMENTAL_LOCAL_PROBE_REASONS or getattr(adapter,'db',None) is None:
+        return False
+    try:
+        if reason in (FORWARD_PENDING,FORWARD_NOT_DOWNLOADED,'MERGED_RECORD_UNCONFIRMED'):
+            if m.kind not in ('file','file_candidate'):return False
+            row,err=exact_row(adapter,m)
+            if err or not row:return False
+            ev,refs=_classify_app(adapter,row)
+            if ev.get('classification')!='forward_file' or not refs:return False
+            allowed=[]
+            for r in refs:
+                if r.kind=='image' and ('image' not in rule.kinds or policy.image=='original_only'):continue
+                if r.kind=='video' and ('video' not in rule.kinds or policy.video=='confirmed_high_only'):continue
+                if r.kind=='file' and 'file' not in rule.kinds:continue
+                if r.kind not in ('image','video','file') or r.size<=0 or not isinstance(r.md5,str) or not re.fullmatch('[0-9a-f]{32}',r.md5) or r.md5=='0'*32:
+                    continue
+                allowed.append(r)
+            if not allowed:return False
+            resolved_positions=set()
+            resolved_img_count=0
+            if db is not None and db.execute("SELECT 1 FROM sqlite_master WHERE name='r4d_source_versions'").fetchone():
+                for (body,) in db.execute(
+                    'SELECT body FROM r4d_source_versions WHERE rule_id=? AND account=? AND chat=? AND shard=? AND local_id=? AND quality=?',
+                    (rule.rule_id,*m.key,FORWARDED_GROUP)):
+                    info=json.loads(body)
+                    for entry in info.get('forward_entries') or ():
+                        pos=entry.get('position')
+                        if pos:resolved_positions.add(tuple(pos))
+                        if entry.get('source_kind')=='image':resolved_img_count+=1
+            unresolved=[r for r in allowed if tuple(r.position) not in resolved_positions]
+            if not unresolved:return False
+            account_dir=getattr(adapter.db,'account_dir',None)
+            if not account_dir:return False
+            base=Path(account_dir)
+            if not base.is_absolute() or base.name!=m.account:return False
+            rdir=find_forward_rec_dir(account_dir,m.account,m.chat,m.create_time,row.get('packed_info'))
+            rec_listed=None
+            def list_rec():
+                nonlocal rec_listed
+                if rec_listed is None:
+                    rec_listed=[]
+                    if rdir and rdir.is_dir():
+                        for p in sorted(rdir.rglob('*')):
+                            try:
+                                if not p.is_file():continue
+                                checked(p)
+                                nm=p.name.lower()
+                                if nm.endswith('_t') or nm.endswith('_t.dat'):continue
+                                rec_listed.append((p,p.stat().st_size))
+                            except (CoreError,OSError):continue
+                return rec_listed
+            unres_imgs=[r for r in unresolved if r.kind=='image']
+            if unres_imgs and rdir and rdir.is_dir():
+                for r in unres_imgs:
+                    if len(r.position)==1 and r.position[0]>=1:
+                        idx0=r.position[0]-1
+                        for nm in (str(idx0),f'{idx0}.dat'):
+                            try:
+                                if checked(rdir/'Img'/nm).is_file():return True
+                            except (CoreError,OSError):pass
+                img_windows=[(max(1,r.size-32),r.size+128) for r in allowed if r.kind=='image']
+                matched_files=sum(1 for _,sz in list_rec() if any(lo<=sz<=hi for lo,hi in img_windows))
+                if matched_files>resolved_img_count:return True
+            unres_vids=[r for r in unresolved if r.kind=='video']
+            if unres_vids:
+                want_sizes={r.size for r in unres_vids}
+                if any(sz in want_sizes for _,sz in list_rec()):return True
+                for month in _month_candidates(m.create_time):
+                    vdir=base/'msg'/'video'/month
+                    if vdir.is_dir():
+                        for p in sorted(vdir.iterdir()):
+                            try:
+                                if p.is_file() and p.suffix.lower()=='.mp4':
+                                    checked(p)
+                                    if p.stat().st_size in want_sizes:return True
+                            except (CoreError,OSError):continue
+            unres_files=[r for r in unresolved if r.kind=='file' and r.name]
+            if unres_files:
+                fdir=base/'msg'/'file'
+                for r in unres_files:
+                    stem,ext=os.path.splitext(r.name)
+                    family=re.compile(r'%s(?:\([1-9][0-9]*\))?%s'%(re.escape(stem),re.escape(ext)),re.I)
+                    if any(sz==r.size and (p.name.casefold()==r.name.casefold() or family.fullmatch(p.name) or p.parent.name in ('F','File')) for p,sz in list_rec()):
+                        return True
+                    if fdir.is_dir():
+                        for p in sorted(fdir.rglob('*')):
+                            try:
+                                if p.is_file() and family.fullmatch(p.name):
+                                    checked(p)
+                                    if p.stat().st_size==r.size:return True
+                            except (CoreError,OSError):continue
+            return False
+
+        if reason=='MEDIA_NOT_AVAILABLE':
+            if m.kind=='image':
+                if 'image' not in rule.kinds or getattr(adapter,'media',None) is None or not callable(getattr(adapter.media,'image_status',None)):
+                    return False
+                st=call(adapter.media.image_status,m.chat,m.local_id,verify=False,shard=m.shard)
+                tiers=(st or {}).get('tiers') or {}
+                return bool(tiers.get('original')) if policy.image=='original_only' else bool(tiers.get('original') or tiers.get('mid'))
+            if m.kind=='video':
+                if 'video' not in rule.kinds:return False
+                if policy.video=='confirmed_high_only':
+                    row,err=exact_row(adapter,m)
+                    if err or not row or row.get('local_type')!=43:return False
+                    spec=raw_video_spec(adapter,row)
+                    account_dir=getattr(adapter.db,'account_dir',None)
+                    if not spec or not account_dir or type(m.create_time) is not int or m.create_time<=0:return False
+                    base=Path(account_dir)
+                    if not base.is_absolute() or base.name!=m.account:return False
+                    vid,size,_=spec
+                    month=datetime.fromtimestamp(m.create_time,timezone(timedelta(hours=8))).strftime('%Y-%m')
+                    raw_p=checked(base/'msg'/'video'/month/(vid+'_raw.mp4'))
+                    if raw_p.is_file() and 8<=raw_p.stat().st_size<=2*1024**3:
+                        with raw_p.open('rb') as fp:
+                            if b'ftyp' in fp.read(128):return True
+                    ord_p=checked(base/'msg'/'video'/month/(vid+'.mp4'))
+                    if ord_p.is_file() and ord_p.stat().st_size==size:
+                        with ord_p.open('rb') as fp:
+                            if b'ftyp' in fp.read(128):return True
+                    return False
+                return imported_video_available(adapter,m)
+            if m.kind in ('file','file_candidate'):
+                if 'file' not in rule.kinds or getattr(adapter,'media',None) is None or not callable(getattr(adapter.media,'_file_info',None)):
+                    return False
+                row,err=exact_row(adapter,m)
+                if err or not row:return False
+                info=call(adapter.media._file_info,row)
+                if not isinstance(info,(tuple,list)) or len(info)!=3:return False
+                fname,fsize,_=info
+                if not isinstance(fname,str) or not fname or type(fsize) is not int or fsize<=0:return False
+                account_dir=getattr(adapter.db,'account_dir',None)
+                if not account_dir:return False
+                base=Path(account_dir)
+                if not base.is_absolute() or base.name!=m.account:return False
+                fdir=base/'msg'/'file'
+                if not fdir.is_dir():return False
+                stem,ext=os.path.splitext(fname)
+                family=re.compile(r'%s(?:\([1-9][0-9]*\))?%s'%(re.escape(stem),re.escape(ext)),re.I)
+                for p in sorted(fdir.rglob('*')):
+                    try:
+                        if p.is_file() and family.fullmatch(p.name):
+                            checked(p)
+                            if p.stat().st_size==fsize:return True
+                    except (CoreError,OSError):continue
+                return False
+    except (AdapterError,CoreError,OSError,ValueError,TypeError,OverflowError,AttributeError,LookupError):
         pass
     return False
 

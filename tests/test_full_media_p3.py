@@ -2086,3 +2086,95 @@ class LocalForwardRecordTests(unittest.TestCase):
             self.assertEqual(pdf.read_bytes(), payload)
         finally:
             collector3.close()
+
+    def test_incremental_auto_recovers_merged_forward_and_skips_unchanged_partial(self):
+        from collection_pilot import pending
+        from full_media import FORWARD_PENDING, FORWARD_NOT_DOWNLOADED, FORWARDED_GROUP
+        from retry_schedule import RetrySchedule
+        from scan_cli import forward_index
+        from scan_recovery import execute_scan
+        from target_publish import publish
+
+        rec1, rec2, rec3 = '1111222233334444', '5555666677778888', '9999aaaabbbbcccc'
+        img_a = self._make_jpeg((10, 120, 220))
+        img_b = self._make_jpeg((220, 120, 10))
+        img_c = self._make_jpeg((40, 200, 90))
+        img_d = self._make_jpeg((200, 40, 160))
+        ts = 1798427450
+        chat_md5 = hashlib.md5(self.chat.encode()).hexdigest()
+
+        def mk_xml(imgs):
+            items = ''.join(
+                f'<dataitem datatype="2"><datasize>{len(b)}</datasize><fullmd5>{hashlib.md5(b).hexdigest()}</fullmd5></dataitem>'
+                for b in imgs
+            )
+            return f'<msg><appmsg><type>19</type><recorditem><![CDATA[<recordinfo><datalist count="{len(imgs)}">{items}</datalist></recordinfo>]]></recorditem></appmsg></msg>'
+
+        m201 = Message(self.acct, self.chat, 'message_0.db', 201, 201, 'file_candidate', 'nurse', ts)
+        m202 = Message(self.acct, self.chat, 'message_0.db', 202, 202, 'file_candidate', 'nurse', ts + 1)
+        m203 = Message(self.acct, self.chat, 'message_0.db', 203, 203, 'file_candidate', 'nurse', ts + 2)
+        rows = {
+            201: {'shard': 'message_0.db', 'local_id': 201, 'sort_seq': 201, 'local_type': (19 << 32) | 49, 'create_time': ts, 'server_id': 20101, 'sender_username': 'nurse', 'content': mk_xml([img_a, img_b]), 'packed_info': self._packed_info(rec1)},
+            202: {'shard': 'message_0.db', 'local_id': 202, 'sort_seq': 202, 'local_type': (19 << 32) | 49, 'create_time': ts + 1, 'server_id': 20201, 'sender_username': 'nurse', 'content': mk_xml([img_c, img_d]), 'packed_info': self._packed_info(rec2)},
+            203: {'shard': 'message_0.db', 'local_id': 203, 'sort_seq': 203, 'local_type': (19 << 32) | 49, 'create_time': ts + 2, 'server_id': 20301, 'sender_username': 'nurse', 'content': mk_xml([img_a]), 'packed_info': self._packed_info(rec3)},
+        }
+        dir1 = self.acct_dir / 'msg' / 'attach' / chat_md5 / '2026-12' / 'Rec' / rec1 / 'Img'
+        dir2 = self.acct_dir / 'msg' / 'attach' / chat_md5 / '2026-12' / 'Rec' / rec2 / 'Img'
+        dir3 = self.acct_dir / 'msg' / 'attach' / chat_md5 / '2026-12' / 'Rec' / rec3 / 'Img'
+        dir1.mkdir(parents=True); dir2.mkdir(parents=True); dir3.mkdir(parents=True)
+        (dir1 / '0').write_bytes(self._make_v2(img_a))
+        (dir1 / '1').write_bytes(self._make_v2(img_b))
+        (dir2 / '0').write_bytes(self._make_v2(img_c))
+        # dir2/1 not downloaded yet; dir3/0 has corrupt/wrong-md5 image
+        (dir3 / '0').write_bytes(self._make_v2(self._make_jpeg((1, 2, 3))))
+
+        adapter, rule, collector = self._make_env(rows)
+        try:
+            # Seed m201 as legacy v2.0.14 pending with active 1-hour cooldown at now=100
+            execute_scan(collector, rule, adapter, Page((m201,), 'SHORT_PAGE'),
+                         lambda m, st: pending(FORWARD_PENDING), upgrade=False,
+                         schedule=RetrySchedule(collector, now=100), collection_mode='incremental')
+
+            calls = []
+            page = Page((m201, m202, m203), 'SHORT_PAGE')
+            def read(m, st, **kw):
+                calls.append(m.local_id)
+                return extract_media(adapter, m, st, collector.policy, forward_sources=forward_index(rule, page), **kw)
+
+            # Run 1 (now=105, incremental): m201 auto-recovers despite stale 1h cooldown; m202 rescues img_c; m203 fails MD5
+            r1 = execute_scan(collector, rule, adapter, page, read, upgrade=False,
+                              schedule=RetrySchedule(collector, now=105), collection_mode='incremental')
+            self.assertEqual(set(calls), {201, 202, 203})
+            self.assertEqual(collector.db.execute('SELECT state, quality FROM items WHERE local_id=201').fetchone(), ('linked', FORWARDED_GROUP))
+            self.assertEqual(collector.db.execute('SELECT state, reason FROM items WHERE local_id=202').fetchone(), ('pending', FORWARD_NOT_DOWNLOADED))
+            self.assertEqual(collector.db.execute('SELECT state, reason FROM items WHERE local_id=203').fetchone(), ('pending', FORWARD_NOT_DOWNLOADED))
+            pub1 = publish(self.runtime, self.pilot, rule, destination=self.target, approved=True, ledger=True)
+            self.assertEqual(pub1['counts'].get('published'), 3)
+
+            # Run 2 (now=110, incremental, nothing new on disk): m202 skipped cleanly (no new Rec file); m203 retries once and hits -local-failed
+            calls.clear()
+            r2 = execute_scan(collector, rule, adapter, page, read, upgrade=False,
+                              schedule=RetrySchedule(collector, now=110), collection_mode='incremental')
+            self.assertNotIn(201, calls)
+            self.assertNotIn(202, calls)
+            self.assertEqual(calls, [203])
+
+            # Run 3 (now=120, incremental, still corrupt): m203 is now throttled by -local-failed (0 calls!)
+            calls.clear()
+            r3 = execute_scan(collector, rule, adapter, page, read, upgrade=False,
+                              schedule=RetrySchedule(collector, now=120), collection_mode='incremental')
+            self.assertEqual(calls, [])
+            self.assertEqual(r3['deferred'], {'pending': 1})
+
+            # Run 4 (now=125, incremental, user opens img_d in WeChat): m202 immediately detected & completed!
+            (dir2 / '1').write_bytes(self._make_v2(img_d))
+            calls.clear()
+            r4 = execute_scan(collector, rule, adapter, page, read, upgrade=False,
+                              schedule=RetrySchedule(collector, now=125), collection_mode='incremental')
+            self.assertEqual(calls, [202])
+            self.assertEqual(collector.db.execute('SELECT state, quality FROM items WHERE local_id=202').fetchone(), ('linked', FORWARDED_GROUP))
+            pub4 = publish(self.runtime, self.pilot, rule, destination=self.target, approved=True, ledger=True)
+            self.assertEqual(pub4['counts'], {'history_skipped': 3, 'published': 1})
+            self.assertEqual({p.read_bytes() for p in self.target.rglob('*.jpg')}, {img_a, img_b, img_c, img_d})
+        finally:
+            collector.close()

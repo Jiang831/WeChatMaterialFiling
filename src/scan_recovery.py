@@ -15,7 +15,8 @@ from configured_pilot import run_configured
 from full_media import (FullMediaCollector, IMAGE_QUALITIES, VIDEO_RAW, VIDEO_HD, IMAGE_EXACT, SOURCE_FILE,
                         PEER_IMAGE,PEER_VIDEO,FORWARD_LOCAL_IMAGE,FORWARD_LOCAL_VIDEO,FORWARD_LOCAL_FILE,
                         extract_media,media_nodes,high_spec,source_md5,media_allowed,
-                        ForwardLinks, FORWARD_PENDING, FORWARD_NOT_DOWNLOADED, FORWARDED_GROUP, exact_row, declared_file_info, image_check, video_check)
+                        ForwardLinks, FORWARD_PENDING, FORWARD_NOT_DOWNLOADED, FORWARDED_GROUP, exact_row, declared_file_info, image_check, video_check,
+                        INCREMENTAL_LOCAL_PROBE_REASONS, local_pending_available)
 from collection_pilot import pending
 from full_media import VIDEO_EXPIRED, RAW_EXPIRED, imported_video_available
 
@@ -809,9 +810,14 @@ class RecoveryCollector(FullMediaCollector):
             if incremental and state=='pending':
                 marker=self.db.execute('SELECT reason FROM items WHERE rule_id=? AND account=? AND chat=? AND shard=? AND local_id=?',
                                        (rule.rule_id,rule.account,rule.chat,shard,lid)).fetchone()
-                if marker not in (('PUBLISH_INTENT',),(VIDEO_EXPIRED,),(RAW_EXPIRED,)):continue
+                reason_code=marker[0] if marker else None
+                if reason_code not in ('PUBLISH_INTENT',VIDEO_EXPIRED,RAW_EXPIRED) and reason_code not in INCREMENTAL_LOCAL_PROBE_REASONS:
+                    continue
+            else:
+                reason_code=None
             if (rule.account,rule.chat,shard,lid) in current: continue
-            if schedule and state in ('pending','archived') and seq is not None and not (state=='pending' and self.db.execute('SELECT reason FROM items WHERE rule_id=? AND account=? AND chat=? AND shard=? AND local_id=?',(rule.rule_id,rule.account,rule.chat,shard,lid)).fetchone()==('PUBLISH_INTENT',)) and not schedule.due((rule.account,rule.chat,shard,lid),seq,'pending' if state=='pending' else 'upgrade'):
+            local_probe_mode=bool(incremental and state=='pending' and reason_code in INCREMENTAL_LOCAL_PROBE_REASONS)
+            if not local_probe_mode and schedule and state in ('pending','archived') and seq is not None and not (state=='pending' and self.db.execute('SELECT reason FROM items WHERE rule_id=? AND account=? AND chat=? AND shard=? AND local_id=?',(rule.rule_id,rule.account,rule.chat,shard,lid)).fetchone()==('PUBLISH_INTENT',)) and not schedule.due((rule.account,rule.chat,shard,lid),seq,'pending' if state=='pending' else 'upgrade'):
                 counts['deferred']+=1;continue
             if len(out)+counts['unresolved']>=budget: counts['budget_exhausted']=1;break
             expected=seq
@@ -824,9 +830,17 @@ class RecoveryCollector(FullMediaCollector):
                     if not plan(rule,Page((previous,),'RETRY_SCOPE'),zone=ZONE)[0]:
                         counts['out_of_scope']+=1
                         continue
+                    if local_probe_mode:
+                        if not local_pending_available(adapter,self.db,rule,previous,self.policy,reason_code):
+                            continue
+                        if schedule and not schedule.due(previous.key,expected,'pending',local_ready=True):
+                            counts['deferred']+=1
+                            continue
                     if state is None and schedule and not schedule.due(previous.key,expected,'pending'):
                         counts['deferred']+=1
                         continue
+                elif local_probe_mode:
+                    if getattr(adapter,'db',None) is None:continue
                 raw=call(adapter.db.get_message_row,rule.chat,lid,shard=shard)
                 if raw is None:raise CoreError('SOURCE_MISSING')
                 if not isinstance(raw,dict) or (raw.get('shard'),raw.get('local_id'),raw.get('sort_seq'))!=(shard,lid,expected): raise CoreError('RECOVERY_IDENTITY_UNCONFIRMED')
@@ -837,6 +851,12 @@ class RecoveryCollector(FullMediaCollector):
                     raise CoreError('RECOVERY_IDENTITY_UNCONFIRMED')
                 m=Message(rule.account,rule.chat,shard,lid,expected,kind,raw.get('sender_username') or None,raw.get('create_time'))
                 if previous and not same_observation(previous,m):raise CoreError('RECOVERY_IDENTITY_UNCONFIRMED')
+                if local_probe_mode and not previous:
+                    if not local_pending_available(adapter,self.db,rule,m,self.policy,reason_code):
+                        continue
+                    if schedule and not schedule.due(m.key,expected,'pending',local_ready=True):
+                        counts['deferred']+=1
+                        continue
                 out.append(m);counts['recovered_identity']+=1
             except (CoreError,AdapterError,ValueError,TypeError,OSError) as exc:
                 counts['unresolved']+=1
@@ -919,27 +939,38 @@ class PauseGate:
         return self.path.is_file()
 
 
-def select_work(db,rule,messages,mode):
+def _select_work(db,rule,messages,mode,*,adapter=None,policy=None):
     if mode not in ('incremental','fill'):
         handled={(a,c,s,i):seq for a,c,s,i,seq in db.execute(
             "SELECT account,chat,shard,local_id,seq FROM items WHERE rule_id=? AND state='handled'",(rule.rule_id,))}
         if any(m.key in handled and handled[m.key]!=m.sort_seq for m in messages):
             raise CoreError('MESSAGE_IDENTITY_CHANGED')
-        return tuple(m for m in messages if m.key not in handled) if handled else messages
+        return (tuple(m for m in messages if m.key not in handled) if handled else messages),set()
     states={(a,c,s,i):(seq,state,reason) for a,c,s,i,seq,state,reason in db.execute(
         'SELECT account,chat,shard,local_id,seq,state,reason FROM items WHERE rule_id=?',(rule.rule_id,))}
     todo=[]
+    local_ready=set()
     for m in messages:
         row=states.get(m.key)
         if row and row[0]!=m.sort_seq:raise CoreError('MESSAGE_IDENTITY_CHANGED')
         if mode=='incremental':
-            if not row or row[1:] in (('pending','PUBLISH_INTENT'),('pending',VIDEO_EXPIRED),('pending',RAW_EXPIRED)):todo.append(m)
+            if not row or row[1:] in (('pending','PUBLISH_INTENT'),('pending',VIDEO_EXPIRED),('pending',RAW_EXPIRED)):
+                todo.append(m)
+            elif (row[1]=='pending' and row[2] in INCREMENTAL_LOCAL_PROBE_REASONS
+                  and adapter is not None and policy is not None
+                  and local_pending_available(adapter,db,rule,m,policy,row[2])):
+                todo.append(m)
+                local_ready.add(m.key)
         elif row and row[1]=='pending':
             todo.append(m)
     if mode=='fill':
         # Traverse once from recent to old. Keep adjacent items together.
         todo.sort(key=lambda m:(m.create_time or 0,m.sort_seq,m.shard,m.local_id),reverse=True)
-    return tuple(todo)
+    return tuple(todo),local_ready
+
+
+def select_work(db,rule,messages,mode,*,adapter=None,policy=None):
+    return _select_work(db,rule,messages,mode,adapter=adapter,policy=policy)[0]
 
 
 def execute_scan(collector,rule,adapter,page,extract,*,retry=True,upgrade=True,video_upgrade=None,original_upgrade=None,tick=None,schedule=None,event=None,source_files=None,cancelled=None,collection_mode='history'):
@@ -960,7 +991,7 @@ def execute_scan(collector,rule,adapter,page,extract,*,retry=True,upgrade=True,v
         if upgrade:
             prior.update(collector.db.execute("SELECT account,chat,shard,local_id FROM items WHERE rule_id=? AND state='archived' AND quality IN (?,?,?,?,?)",
                                               (rule.rule_id,IMAGE_QUALITIES['original'],VIDEO_RAW,VIDEO_HD,PEER_IMAGE,PEER_VIDEO)))
-    messages=select_work(collector.db,rule,messages,collection_mode)
+    messages,local_ready_keys=_select_work(collector.db,rule,messages,collection_mode,adapter=adapter,policy=collector.policy)
     # An explicit WeChat expiry survives cooldowns, restarts and forced fills.
     # Imported video data may become available even after the remote copy expires.
     expired={(a,c,s,i,seq):why for a,c,s,i,seq,why in collector.db.execute(
@@ -977,10 +1008,20 @@ def execute_scan(collector,rule,adapter,page,extract,*,retry=True,upgrade=True,v
         active=[]
         for m in messages:
             row=collector.db.execute('SELECT seq,state,reason FROM items WHERE rule_id=? AND account=? AND chat=? AND shard=? AND local_id=?',(rule.rule_id,*m.key)).fetchone()
-            if row and row[0]==m.sort_seq and row[1]=='pending' and row[2]!='PUBLISH_INTENT' and not schedule.due(m.key,m.sort_seq,'pending'):
+            if row and row[0]==m.sort_seq and row[1]=='pending' and row[2]!='PUBLISH_INTENT' and not schedule.due(m.key,m.sort_seq,'pending',local_ready=m.key in local_ready_keys):
                 deferred['pending']+=1
             else:active.append(m)
         messages=tuple(active)
+    prior_forward_resolved={}
+    if local_ready_keys and collector.db.execute("SELECT 1 FROM sqlite_master WHERE name='r4d_source_versions'").fetchone():
+        for m in messages:
+            if m.key in local_ready_keys and m.kind in ('file','file_candidate'):
+                cnt=0
+                for (body,) in collector.db.execute(
+                    'SELECT body FROM r4d_source_versions WHERE rule_id=? AND account=? AND chat=? AND shard=? AND local_id=? AND quality=?',
+                    (rule.rule_id,*m.key,FORWARDED_GROUP)):
+                    cnt+=len(json.loads(body).get('forward_entries') or ())
+                prior_forward_resolved[m.key]=cnt
     if event:event('collection',processed=0,total=len(messages),counts={})
     attempted=[]
     groups={}
@@ -1011,7 +1052,9 @@ def execute_scan(collector,rule,adapter,page,extract,*,retry=True,upgrade=True,v
                 if m.key in groups:continue
                 row=collector.db.execute('SELECT seq,state,reason FROM items WHERE rule_id=? AND account=? AND chat=? AND shard=? AND local_id=?',(rule.rule_id,*m.key)).fetchone()
                 if row and row[0]==m.sort_seq and row[1]=='pending' and row[2]!='PUBLISH_INTENT':
-                    schedule.mark(m,'pending',transient=row[2] in ('UPSTREAM_CALL_FAILED','ARTIFACT_IO_FAILED','IMAGE_READ_TIMEOUT','IMAGE_KEY_UNAVAILABLE'))
+                    schedule.mark(m,'pending',
+                                  transient=row[2] in ('UPSTREAM_CALL_FAILED','ARTIFACT_IO_FAILED','IMAGE_READ_TIMEOUT','IMAGE_KEY_UNAVAILABLE'),
+                                  local_failed=m.key in local_ready_keys)
         counts.update(result['counts']);reasons.update(result['pending_reasons']);errors.update(result['error_types']);done+=result['processed']
         if result['status']=='CANCELLED' or stop.is_set():status='CANCELLED';break
     # The original may follow the reference in another batch. On interruption
@@ -1037,8 +1080,10 @@ def execute_scan(collector,rule,adapter,page,extract,*,retry=True,upgrade=True,v
                     reasons[FORWARD_PENDING]-=1
                     if not reasons[FORWARD_PENDING]:del reasons[FORWARD_PENDING]
                     reasons[new_reason]+=1
-                if schedule:schedule.mark(m,'pending',transient=bool(group.fetch) or new_reason==FORWARD_NOT_DOWNLOADED)
-            elif schedule:schedule.mark(m,'pending',transient=bool(group.fetch))
+                if schedule:
+                    no_progress=m.key in local_ready_keys and resolved_n<=prior_forward_resolved.get(m.key,0)
+                    schedule.mark(m,'pending',transient=(bool(group.fetch) or new_reason==FORWARD_NOT_DOWNLOADED) and not no_progress,local_failed=no_progress)
+            elif schedule:schedule.mark(m,'pending',transient=bool(group.fetch) and m.key not in local_ready_keys,local_failed=m.key in local_ready_keys)
     if event:event('collection',processed=done,total=len(messages),counts=dict(counts))
     upgrade_reasons=Counter();upgrades=Counter();r=Rule(rule.rule_id,rule.account,rule.chat,rule.enabled,rule.kinds,rule.image_policy,rule.by_sender)
     if upgrade and status!='CANCELLED':

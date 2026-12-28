@@ -327,3 +327,43 @@ class WorkflowTests(unittest.TestCase):
                 with self.assertRaises(CoreError):handle(store,req)
             store.transition(rid,'partial')
             with self.assertRaises(CoreError):handle(store,req)
+
+    def test_incremental_auto_recovers_local_ready_regular_image_and_throttles_corrupt(self):
+        from retry_schedule import RetrySchedule
+        from adapter import Result
+        from full_media import IMAGE_QUALITIES
+        import hashlib
+        tiers_map={10:{'original':False,'mid':False,'thumb':True},11:{'original':False,'mid':True,'thumb':True}}
+        adapter=SimpleNamespace(
+            account='a',
+            db=SimpleNamespace(get_message_row=lambda chat,i,**kw:dict(shard='s',local_id=i,sort_seq=i,local_type=3,sender_username='sender',create_time=1767225600+i)),
+            media=SimpleNamespace(image_status=lambda chat,lid,verify=False,shard=None:{'tiers':tiers_map[lid]}),
+        )
+        m10,m11=self.msg(10),self.msg(11)
+        page=Page((m10,m11),'SHORT_PAGE')
+        calls=[]
+        def extract(m,stage):
+            calls.append(m.local_id)
+            if m.local_id==10 and tiers_map[10]['original']:
+                p=stage/'ok.png'
+                p.write_bytes(self.file.read_bytes())
+                return Result('local_media_verified',IMAGE_QUALITIES['original'],str(p),hashlib.sha256(p.read_bytes()).hexdigest(),p.stat().st_size,original_name='ok.png')
+            return pending('MEDIA_NOT_AVAILABLE')
+        # Run 1 (now=100): both fail MEDIA_NOT_AVAILABLE
+        execute_scan(self.c,self.rule,adapter,page,extract,upgrade=False,schedule=RetrySchedule(self.c,now=100),collection_mode='incremental')
+        self.assertEqual(calls,[10,11])
+        # Run 2 (now=110): m10 still not on disk (skipped); m11 has mid=True so tries once and fails -> -local-failed
+        calls.clear()
+        execute_scan(self.c,self.rule,adapter,page,extract,upgrade=False,schedule=RetrySchedule(self.c,now=110),collection_mode='incremental')
+        self.assertEqual(calls,[11])
+        # Run 3 (now=120): m10 downloaded locally -> bypasses stale 1h no-file cooldown and archives; m11 throttled by -local-failed
+        tiers_map[10]['original']=True
+        calls.clear()
+        r3=execute_scan(self.c,self.rule,adapter,page,extract,upgrade=False,schedule=RetrySchedule(self.c,now=120),collection_mode='incremental')
+        self.assertEqual(calls,[10])
+        self.assertEqual(r3['counts'],{'archived':1})
+        self.assertEqual(r3['deferred'],{'pending':1})
+        # Run 4 (now=3720): after 1 hour m11 may retry again
+        calls.clear()
+        execute_scan(self.c,self.rule,adapter,page,extract,upgrade=False,schedule=RetrySchedule(self.c,now=3720),collection_mode='incremental')
+        self.assertEqual(calls,[11])
